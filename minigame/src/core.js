@@ -81,6 +81,9 @@
     ['涡流推进', '移速 +30%'],
     ['脉冲校准', '射程 +18%'],
   ]
+  const fronts = typeof module !== 'undefined' ? require('./fronts.js') : root.EmberFronts
+  const theaters = ['盐海盆地', '铜焰峡谷', '极夜潮汐']
+  const area = (id) => (id < 1 ? theaters.length - 1 : Math.floor((id - 1) / 5))
   const sectors = [
     { name: '归港', pos: [0.12, 0.53], links: [1, 2] },
     {
@@ -188,7 +191,13 @@
       ],
       theme: 0,
     },
+    ...fronts,
   ]
+  const pages = theaters.map((_, i) => {
+    const first = i * 5 + 1
+    const ids = [first, first + 1, first + 2, first + 3, first + 4]
+    return i ? ids : [0, ...ids]
+  })
   function campaign() {
     return {
       held: [0],
@@ -205,48 +214,63 @@
     return Math.min(5, 1 + Math.floor(xp / 3))
   }
   function open(c, i) {
-    return i > 0 && !c.held.includes(i) && sectors[i].links.some((n) => c.held.includes(n))
+    if (!sectors[i] || i < 1 || c.held.includes(i)) return false
+    if (i <= 5) return sectors[i].links.some((n) => c.held.includes(n))
+    // 上个战区全部接通后建立永久补给线。两条分支都完成才可会师。
+    if (i % 5 === 1) return pages[area(i) - 1].every((n) => c.held.includes(n))
+    return sectors[i].links.filter((n) => n < i).every((n) => c.held.includes(n))
+  }
+  function nextFront(c) {
+    return sectors.findIndex((_, i) => open(c, i))
+  }
+  function restore(data) {
+    // 1.0.0 的第五场胜利可能停在旧结算页，已领取的战果不再结算。
+    const { c, b, result } = data
+    if (!b && !open(c, c.sector)) c.sector = nextFront(c)
+    if (result) result.complete = c.held.length === sectors.length
+    return data
+  }
+  function outcome(b) {
+    const win = b.result === 'win'
+    const report = squads.map((_, i) => {
+      const all = b.troops.filter((u) => u.group === i)
+      return { fielded: all.length > 0, dead: all.filter((u) => u.hp <= 0).length }
+    })
+    return { win, fought: b.sector, score: b.score, reason: b.reason, report }
   }
   function settle(c, b) {
-    const win = b.result === 'win',
-      rewards = win ? 3 : 1
+    const summary = outcome(b)
+    const { win, report } = summary
+    const secured = win && pages[area(b.sector)].every((n) => n === b.sector || c.held.includes(n))
+    const rewards = win ? (secured ? 5 : 3) : 1
     let lost = 0
-    if (win) c.held.push(c.sector)
-    else {
+    if (win) c.held.push(b.sector)
+    else if (b.sector <= 5) {
       // 只撤去与后方仍然连通的边境据点，防止产生孤岛。
       lost =
-        sectors[c.sector].links.find((n) => {
+        sectors[b.sector].links.find((n) => {
           if (!n || !c.held.includes(n)) return false
           const left = c.held.filter((k) => k !== n),
             connected = new Set([0])
           for (const j of connected)
             for (const i of sectors[j].links) if (left.includes(i)) connected.add(i)
-          return connected.size === left.length
+          return (
+            connected.size === left.length && sectors[b.sector].links.some((i) => connected.has(i))
+          )
         }) || 0
       if (lost) c.held.splice(c.held.indexOf(lost), 1)
     }
-    const report = squads.map((s, i) => {
-      const all = b.troops.filter((u) => u.group === i),
-        dead = all.filter((u) => u.hp <= 0).length
-      const gain = all.length ? (win ? 2 : 1) : 0
-      c.xp[i] += gain
+    report.forEach((entry, i) => {
+      const { fielded, dead } = entry
+      // 新战区获胜时，未满级的轮休队也能从演训中得到经验。
+      entry.gain = fielded ? (win ? 2 : 1) : win && b.sector > 5 && level(c.xp[i]) < 5 ? 1 : 0
+      c.xp[i] += entry.gain
       c.damage[i] = clamp(c.damage[i] + (dead >= 2 ? 1 : -1), 0, 3)
-      return { gain, dead }
     })
     c.round++
     c.scrap += rewards
-    const fought = c.sector
-    if (win) c.sector = sectors.findIndex((s, i) => open(c, i))
-    return {
-      win,
-      lost,
-      fought,
-      report,
-      rewards,
-      complete: c.held.length === sectors.length,
-      score: b.score,
-      reason: b.reason,
-    }
+    if (win) c.sector = nextFront(c)
+    return { ...summary, lost, rewards, complete: c.held.length === sectors.length }
   }
   function service(c, i, mod) {
     if (mod === -1 && c.damage[i] && c.scrap >= 1) {
@@ -396,13 +420,24 @@
       if (i !== c.reserve) deploy(b, map, c, i, 130, 325 + row++ * 158)
     })
     deploy(b, map, c, -1, 218, 611, ['lynx', 'ram'])
-    deploy(b, map, c, -2, 1262, 400, ['ram', 'pike', 'kite', 'ram'])
-    deploy(b, map, c, -3, 1270, 184, ['lynx', 'wing', 'ram'])
-    if (c.sector > 2) deploy(b, map, c, -4, 1270, 593, ['ram', c.sector === 5 ? 'wing' : 'lynx'])
+    if (map.land.raids) sendRaids(b, map, c)
+    else {
+      deploy(b, map, c, -2, 1262, 400, ['ram', 'pike', 'kite', 'ram'])
+      deploy(b, map, c, -3, 1270, 184, ['lynx', 'wing', 'ram'])
+      if (c.sector > 2) deploy(b, map, c, -4, 1270, 593, ['ram', c.sector === 5 ? 'wing' : 'lynx'])
+    }
     b.selected = b.troops.filter((u) => u.group >= 0).map((u) => u.id)
     return b
   }
-  function deploy(b, map, c, group, x, y, types = squads[group].types) {
+  function deploy(
+    b,
+    map,
+    c,
+    group,
+    x,
+    y,
+    types = c.roster ? c.roster[group] : squads[group].types
+  ) {
     const side = group < -1 ? 1 : 0,
       gear = c.gear[group],
       lv = group < 0 ? 1 : level(c.xp[group])
@@ -413,7 +448,7 @@
         def.hp *
           (gear === 0 ? 1.25 : 1) *
           (1 - (c.damage[group] || 0) * 0.1) *
-          (side ? 0.85 + 0.04 * b.sector : 1)
+          (side ? 0.85 + 0.04 * Math.min(5, b.sector) : 1)
       )
       b.troops.push({
         ...loc,
@@ -481,13 +516,30 @@
         })
       })
   }
+  function sendRaids(b, map, c) {
+    const raids = map.land.raids
+    while (b.wave < raids.length && raids[b.wave].at <= b.t + 1e-6) {
+      const { entry, types } = raids[b.wave]
+      deploy(b, map, c, -2 - b.wave, ...entry, types)
+      b.wave++
+      b.nextAI = 0
+    }
+  }
   function brain(b, map) {
     for (const u of b.troops) {
       if (u.hp <= 0 || u.group >= 0) continue
       const [a, m, c] = b.points
       let p
       if (u.group === -1) p = a
-      else if (u.group === -2)
+      else if (map.land.raids) {
+        const route = map.land.raids[-2 - u.group].route
+        let leg = u.leg || 0
+        p = b.points['ABC'.indexOf(route[leg])]
+        if (leg + 1 < route.length && p.owner === 1 && !p.contested) {
+          u.leg = ++leg
+          p = b.points['ABC'.indexOf(route[leg])]
+        }
+      } else if (u.group === -2)
         p = m.owner === 1 && !m.contested && a.owner === 0 && b.t > 26 && u.kind === 'ram' ? a : m
       else if (u.group === -3) p = c.owner === 1 && !c.contested && u.kind !== 'ram' ? m : c
       else p = a.owner !== 1 ? a : m.owner !== 1 ? m : c
@@ -498,7 +550,8 @@
   }
   function advance(u, map, dt) {
     // 到达转角附近后，只要下一段已畅通就提前转弯，避免几台车同时挤向一个格心。
-    while (u.path.length > 1 && distance(u, u.path[0]) < 55 && map.clear(u, u.path[1])) u.path.shift()
+    while (u.path.length > 1 && distance(u, u.path[0]) < 55 && map.clear(u, u.path[1]))
+      u.path.shift()
     const p = u.path[0]
     u.moving = !!p
     if (!p) return
@@ -620,14 +673,21 @@
       if (p.owner >= 0 && !p.contested) count[p.owner]++
     }
     for (const i of [0, 1])
-      if (count[i] >= 2) b.score[i] = Math.min(GOAL, b.score[i] + dt * (count[i] === 3 ? 2 : 1))
+      if (
+        count[i] >= 2 &&
+        b.points.every(
+          (p) => !sectors[b.sector].required?.includes(p.name) || (p.owner === i && !p.contested)
+        )
+      )
+        b.score[i] = Math.min(GOAL, b.score[i] + dt * (count[i] === 3 ? 2 : 1))
   }
   function tick(b, map, c, sound = () => {}) {
     if (b.result) return
     b.t += DT
     b.time = Math.max(0, 150 - b.t)
     b.effects = b.effects.filter((e) => (e.life -= DT) > 0)
-    if (b.t > 22 + 24 * b.wave && b.wave < 5) {
+    if (map.land.raids) sendRaids(b, map, c)
+    else if (b.t > 22 + 24 * b.wave && b.wave < 5) {
       b.wave++
       const wave = ['lynx', b.sector >= 4 ? 'wing' : 'ram']
       if (b.sector === 5) wave.push('pike')
@@ -661,6 +721,11 @@
     squads,
     mods,
     sectors,
+    theaters,
+    area,
+    pages,
+    restore,
+    outcome,
     clamp,
     distance,
     campaign,

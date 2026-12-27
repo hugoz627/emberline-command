@@ -45,12 +45,15 @@
       result = null,
       hangar = 0,
       cam = { x: 720, y: 400, z: 1 },
-      brief = true
+      brief = true,
+      suspended = null,
+      page = 0,
+      preview = 1
     const keys = new Set()
     try {
       const data = JSON.parse(host.read(KEY) || 'null')
       if (data && data.version === 1 && Array.isArray(data.c.held)) {
-        c = data.c
+        c = C.restore(data).c
         quiet = data.quiet
         brief = data.brief
         b = data.b
@@ -65,7 +68,13 @@
     } catch (e) {
       storageError = true
     }
+    function focusFront() {
+      preview = c.sector > 0 ? c.sector : C.sectors.length - 1
+      page = C.area(preview)
+    }
+    focusFront()
     function save() {
+      if (suspended) return
       try {
         host.write(KEY, JSON.stringify({ version: 1, c, b, result, quiet, brief, cam }))
         storageError = false
@@ -156,16 +165,114 @@
       save()
       sound('capture')
     }
+    // 体验只替换当前运行时引用，战役对象、暂停现场与偏好均原样留在内存。
+    function trial() {
+      if (suspended) return
+      suspended = {
+        c,
+        b,
+        mode,
+        paused,
+        quiet,
+        brief,
+        cam,
+        result,
+        hangar,
+        page,
+        preview,
+        acc,
+        autosave,
+      }
+      c = C.campaign()
+      c.sector = preview
+      c.roster = C.squads.map((s) => s.types.slice())
+      brief = false
+      hangar = 0
+      until = 0
+      preset(true)
+      showMap()
+    }
+    function returnToCampaign() {
+      if (!suspended) return
+      ;({ c, b, mode, paused, quiet, brief, cam, result, hangar, page, preview, acc, autosave } =
+        suspended)
+      suspended = null
+      map = b ? C.field(b.sector) : null
+      chart = land = null
+      modal = ''
+      until = 0
+      keys.clear()
+    }
+    function preset(full) {
+      c.xp.fill(full ? 12 : 0)
+      c.gear.fill(full ? 0 : -1)
+    }
     function header() {
+      if (suspended) {
+        bands(29, 31, 4, blue)
+        text('体验模式', 72, 37, 29, blue)
+        text(
+          mode === 'hangar' ? '点兵种更换 · 免费改造' : '全关任选 · 不写存档',
+          216,
+          38,
+          18,
+          muted
+        )
+        const full = c.xp[0] > 0
+        btn(
+          W - 754,
+          11,
+          163,
+          52,
+          '基础 · 1 级',
+          () => preset(false),
+          cream,
+          !full && c.gear.every((mod) => mod === -1) ? blue : steel
+        )
+        btn(
+          W - 580,
+          11,
+          163,
+          52,
+          '满配 · 5 级',
+          () => preset(true),
+          cream,
+          full && c.gear.every((mod) => mod === 0) ? blue : steel
+        )
+        btn(W - 394, 11, 94, 52, quiet ? '静音' : '音效 开', mute, muted, steel, 18)
+        btn(W - 289, 11, 90, 52, '手册', () => (modal = 'help'))
+        btn(W - 188, 11, 164, 52, '返回战役', returnToCampaign, gold)
+        return
+      }
       title(25, 37)
-      text('第 ' + String(c.round).padStart(2, '0') + ' 轮', W - 715, 38, 19, muted)
-      text('接通  ' + (c.held.length - 1) + ' / 5', W - 600, 38, 19, blue)
-      text('零件  ' + c.scrap, W - 470, 38, 19, gold)
-      btn(W - 350, 14, 108, 46, quiet ? '静音' : '音效 开', mute, muted)
+      btn(393, 10, 157, 54, '体验模式', trial, ink, blue, 23)
+      text('第 ' + String(c.round).padStart(2, '0') + ' 轮', W - 630, 38, 18, muted)
+      text('接通 ' + (c.held.length - 1) + '/15', W - 544, 38, 18, blue)
+      text('零件 ' + c.scrap, W - 433, 38, 18, gold)
+      btn(W - 342, 14, 100, 46, quiet ? '静音' : '音效 开', mute, muted)
       btn(W - 231, 14, 96, 46, '手册', () => (modal = 'help'))
       btn(W - 124, 14, 100, 46, '新战役', () => (modal = 'reset'))
     }
+    function choose(id) {
+      preview = id
+      if (suspended || C.open(c, id)) {
+        c.sector = id
+        save()
+      }
+    }
+    function changePage(i) {
+      page = i
+      const ids = C.pages[i]
+      choose(ids.includes(c.sector) ? c.sector : ids.find((n) => n > 0))
+    }
+    function mission(s) {
+      if (!s.required) return '任意两站'
+      return s.required.length === 1
+        ? s.required + ' + 任一站'
+        : s.required.split('').join(' + ') + ' 两站'
+    }
     function showMap() {
+      focusFront()
       mode = 'map'
       result = null
       b = null
@@ -174,7 +281,7 @@
       save()
     }
     function begin(id = c.sector) {
-      if (id < 1) return
+      if (id < 1 || (!suspended && !C.open(c, id) && b?.sector !== id)) return
       c.sector = id
       map = C.field(id)
       land = null
@@ -186,7 +293,9 @@
       result = null
       acc = 0
       autosave = 0
-      cam = { x: 720, y: 400, z: 1 }
+      // 新战区要同时看见两翼，首帧按约 550 个世界单位的纵深取景。
+      const z = id > 5 ? Math.min(1, ((H - 153) * C.W) / (550 * W)) : 1
+      cam = { x: 720, y: 400, z }
       finger = null
       until = 0
       save()
@@ -197,21 +306,48 @@
         y = 79,
         h = H - 99,
         mw = right - 39
-      const key = c.held.join('-') + '#' + c.sector
+      const tab = (mw + 9) / 3,
+        mapY = y + 63,
+        mh = h - 63
+      C.theaters.forEach((name, i) => {
+        const n = C.pages[i].filter((id) => id && c.held.includes(id)).length
+        const span = String(5 * i + 1).padStart(2, '0') + '–' + String(5 * i + 5).padStart(2, '0')
+        btn(
+          23 + i * tab,
+          y,
+          tab - 9,
+          52,
+          name + '   ' + (suspended ? span : n + ' / 5'),
+          () => changePage(i),
+          cream,
+          page === i ? gold : steel,
+          21
+        )
+      })
+      const key = [page, preview, !!suspended, ...c.held].join('-')
       if (!chart || key !== chartKey) {
-        chart = A.chart(create, c)
+        chart = A.chart(create, page, preview, suspended ? [] : c.held)
         chartKey = key
       }
-      g.drawImage(chart, 23, y, mw, h)
-      const pt = (s) => [23 + mw * s.pos[0], y + h * s.pos[1]]
-      for (const [i, s] of C.sectors.entries()) {
-        const [x, Y] = pt(s),
-          isOpen = C.open(c, i),
+      g.drawImage(chart, 23, mapY, mw, mh)
+      for (const i of C.pages[page]) {
+        const s = C.sectors[i],
+          x = 23 + mw * s.pos[0],
+          Y = mapY + mh * s.pos[1],
+          isOpen = i > 0 && (suspended || C.open(c, i)),
           held = c.held.includes(i),
-          active = c.sector === i
+          active = preview === i
         const col = held ? blue : active ? gold : isOpen ? '#ffda8c' : '#ef8b77'
         if (active) {
-          oval(x, Y, 40 + Math.sin(clock * 3) * 3, 40 + Math.sin(clock * 3) * 3, gold + '33', gold, 2)
+          oval(
+            x,
+            Y,
+            40 + Math.sin(clock * 3) * 3,
+            40 + Math.sin(clock * 3) * 3,
+            gold + '33',
+            gold,
+            2
+          )
           for (let k = 0; k < 4; k++) {
             const a = (k * Math.PI) / 2
             line(
@@ -234,37 +370,39 @@
           oval(x, Y - 6, 7, 9, null, col, 3)
           rect(x - 11, Y - 3, 22, 16, col)
           rect(x - 2, Y, 4, 8, ink)
-        } else text(i ? '0' + i : '港', x, Y + 1, 22, col, 'center')
+        } else text(i ? String(i).padStart(2, '0') : '港', x, Y + 1, 22, col, 'center')
         box(x - 57, Y + 35, 114, 33, shadow, col, 5)
         text(s.name, x, Y + 52, 19, col, 'center')
-        hot(x - 58, Y - 38, 116, 110, () => {
-          if (isOpen) {
-            c.sector = i
-            save()
-          } else notify(held ? '此处已接通' : '先接通相邻的中继站')
-        })
+        if (i) hot(x - 58, Y - 38, 116, 110, () => choose(i))
       }
-      box(116, y + 14, 214, 39, shadow, border)
-      text('战区 07   /   选择前线', 223, y + 34, 17, cream, 'center')
-      box(right - 344, H - 75, 305, 39, shadow, border)
-      for (const [i, label] of ['己方', '可攻', '封锁'].entries()) {
-        rect(right - 323 + i * 96, H - 61, 11, 11, [blue, gold, red][i])
-        text(label, right - 303 + i * 96, H - 55, 16, cream)
+      if (!suspended) {
+        box(right - 344, H - 62, 305, 37, shadow, border)
+        for (const [i, label] of ['己方', '可攻', '封锁'].entries()) {
+          rect(right - 323 + i * 96, H - 49, 11, 11, [blue, gold, red][i])
+          text(label, right - 303 + i * 96, H - 43, 16, cream)
+        }
       }
-      const s = C.sectors[c.sector] || C.sectors[5],
-        done = c.sector < 1
+      const s = C.sectors[preview],
+        done = c.sector < 1 && preview === C.sectors.length - 1,
+        locked = !suspended && !done && preview !== c.sector
       box(right, y, 397, h)
       if (!vista || theme !== s.theme) {
         theme = s.theme
         vista = A.vista(create, theme)
       }
-      const artH = Math.min(232, h - 283)
+      const artH = Math.min(232, h - 294)
       g.drawImage(vista, 0, 0, 440, 258, right + 1, y + 1, 395, artH)
       const ty = y + artH + 8
       bands(right + 28, ty - 4, 4)
-      text(done ? '全线接通' : '任务 0' + c.sector + '   /   ' + s.zone, right + 67, ty + 1, 17, gold)
-      text(done ? '晨灯重燃' : s.name, right + 24, ty + 44, 34)
-      const desc = done ? '五站重新联网。盐海尽头，归港的灯光再次穿过沙尘。' : s.text
+      text(
+        done ? '全线接通' : '任务 ' + String(preview).padStart(2, '0') + '   /   ' + s.zone,
+        right + 67,
+        ty + 1,
+        17,
+        gold
+      )
+      text(done ? '永昼降临' : s.name, right + 24, ty + 44, 34)
+      const desc = done ? '十五座中继站重新联网。极光越过峡谷，归港收到了第一束潮汐信号。' : s.text
       for (let i = 0; i < desc.length; i += 19)
         text(
           desc.slice(i, i + 19),
@@ -275,16 +413,39 @@
           'left',
           false
         )
-      text(done ? '战役完成' : '占住两站，先传输 36 格', right + 26, H - 157, 18, blue)
+      const status = c.held.includes(preview)
+        ? '已接通 · 可在体验模式重玩'
+        : page > C.area(c.sector)
+          ? '先接通上个战区'
+          : page
+            ? '先接通前置站，双路会师'
+            : '先接通相邻站'
+      text(
+        done ? '战役完成' : locked ? status : mission(s) + '  /  先满 36 格',
+        right + 26,
+        H - 157,
+        17,
+        locked ? gold : blue
+      )
       text('后备  ' + C.squads[c.reserve].name, W - 47, H - 157, 16, muted, 'right')
-      btn(right + 21, H - 122, 123, 70, '机库整备', () => (mode = 'hangar'), cream, steel, 21)
+      btn(
+        right + 21,
+        H - 122,
+        123,
+        70,
+        suspended ? '自由整备' : '机库整备',
+        () => (mode = 'hangar'),
+        cream,
+        steel,
+        21
+      )
       btn(
         right + 156,
         H - 122,
         218,
         70,
-        done ? '再启战役' : '出 击    ▶',
-        () => (done ? (modal = 'reset') : begin()),
+        done ? '再启战役' : locked ? '返回前线' : suspended ? '立即开战  ▶' : '出 击    ▶',
+        () => (done ? (modal = 'reset') : locked ? focusFront() : begin()),
         ink,
         gold,
         25
@@ -323,20 +484,45 @@
           i === c.reserve ? gold : blue
         )
         const step = (h - 200) / 4
-        s.types.forEach((kind, j) => {
+        const roster = suspended ? c.roster[i] : s.types
+        roster.forEach((kind, j) => {
           const Y = y + 131 + step * (j + 0.5)
-          sprite(g, x + 43, Y + 13, kind, 0, 0.42, Math.min(1.13, step / 47))
-          text(C.units[kind].name, x + 106, Y, 20, cream)
+          if (suspended) {
+            rect(x + 16, Y - step / 2 + 2, w - 32, step - 4, steel)
+            hot(x + 16, Y - step / 2, w - 32, step, () => {
+              const kinds = Object.keys(C.units)
+              roster[j] = kinds[(kinds.indexOf(kind) + 1) % kinds.length]
+              hangar = i
+            })
+          }
+          const size = Math.min(1, step / 72)
+          sprite(g, x + 49, Y + size * 19, kind, 0, 0.42, size)
+          text(
+            C.units[kind].name + (suspended ? ' ↻' : ''),
+            x + 96,
+            Y,
+            20,
+            suspended ? blue : cream
+          )
           text(C.units[kind].desc, x + w - 20, Y, 16, muted, 'right')
         })
         text(
-          '战损 ' + c.damage[i] + '  /  耐久 ' + (100 - 10 * c.damage[i]) + '%',
+          suspended
+            ? '无战损 · 可换兵'
+            : '战损 ' + c.damage[i] + '  /  耐久 ' + (100 - 10 * c.damage[i]) + '%',
           x + 20,
           y + h - 42,
           17,
           c.damage[i] ? red : muted
         )
-        text(c.gear[i] < 0 ? '未改造' : C.mods[c.gear[i]][0], x + w - 20, y + h - 42, 18, gold, 'right')
+        text(
+          c.gear[i] < 0 ? '未改造' : C.mods[c.gear[i]][0],
+          x + w - 20,
+          y + h - 42,
+          18,
+          gold,
+          'right'
+        )
       }
       const row = H - 82
       text(C.squads[hangar].name + ' 改造', 26, row + 31, 19, blue)
@@ -345,7 +531,7 @@
           own = c.gear[hangar] === i
         btn(x, row, 196, 61, '', () => upgrade(i), own ? blue : cream)
         text(
-          C.mods[i][0] + '  ' + (own ? '已装' : '◆2'),
+          C.mods[i][0] + '  ' + (own ? '已装' : suspended ? '免费' : '◆2'),
           x + 98,
           row + 19,
           18,
@@ -354,7 +540,7 @@
         )
         text(C.mods[i][1], x + 98, row + 43, 16, muted, 'center')
       }
-      btn(754, row, 134, 61, '检修  ◆1', () => upgrade(-1))
+      btn(754, row, 134, 61, suspended ? '卸下改造' : '检修  ◆1', () => upgrade(-1))
       btn(W - 294, row, 126, 61, '返回地图', showMap)
       btn(
         W - 155,
@@ -368,6 +554,11 @@
       )
     }
     function upgrade(i) {
+      if (suspended) {
+        c.gear[hangar] = i
+        sound('capture')
+        return
+      }
       if (i === -1 && !c.damage[hangar]) return notify('小队状态完好')
       if (i !== -1 && i === c.gear[hangar]) return
       if (c.scrap < (i < 0 ? 1 : 2)) return notify('零件不足，出击可获得零件')
@@ -384,8 +575,17 @@
       box(x, y, 846, 512, panel, col, 18)
       bands(x + 37, y + 29, 9, col)
       text(C.sectors[r.fought].name + '    /    ' + r.reason, x + 125, y + 35, 18, muted)
+      const across = r.win && !suspended && !r.complete && C.area(c.sector) !== C.area(r.fought)
       text(
-        r.complete ? '晨灯重燃  ·  全线接通' : r.win ? '战区接通' : '中继失守',
+        suspended
+          ? '体验模式  ·  ' + (r.win ? '演练胜利' : '演练失利')
+          : r.complete
+            ? '永昼降临  ·  全线接通'
+            : across
+              ? '进军' + C.theaters[C.area(c.sector)]
+              : r.win
+                ? '中继接通'
+                : '中继失守',
         x + 33,
         y + 93,
         37,
@@ -393,14 +593,18 @@
       )
       text(r.score.map((v) => Math.round(v)).join('   ∶   '), x + 807, y + 88, 35, cream, 'right')
       text(
-        '零件 +' +
-          r.rewards +
-          '    /    ' +
-          (r.win
-            ? '接通 ' + C.sectors[r.fought].name
-            : r.lost
-              ? '撤离 ' + C.sectors[r.lost].name
-              : '归港仍在坚守'),
+        suspended
+          ? '临时演练  /  无奖励、无战损，战役存档不变'
+          : '零件 +' +
+              r.rewards +
+              '    /    ' +
+              (r.win
+                ? '接通 ' +
+                  C.sectors[r.fought].name +
+                  (across ? '    /    下一站  ' + C.sectors[c.sector].name : '')
+                : r.lost
+                  ? '撤离 ' + C.sectors[r.lost].name
+                  : '前线保持不变'),
         x + 35,
         y + 146,
         19,
@@ -409,13 +613,42 @@
       r.report.forEach(({ gain, dead }, i) => {
         const Y = y + 203 + i * 66
         rect(x + 33, Y - 28, 778, 58, steel)
-        sprite(g, x + 73, Y + 17, C.squads[i].types[0], 0, 0.3)
+        sprite(g, x + 73, Y + 17, suspended ? c.roster[i][0] : C.squads[i].types[0], 0, 0.3)
         text(C.squads[i].name, x + 122, Y, 22)
-        text('Lv.' + C.level(c.xp[i]) + '   +' + gain + ' XP', x + 244, Y, 19, blue)
+        text(
+          'Lv.' + C.level(c.xp[i]) + (suspended ? '   临时' : '   +' + gain + ' XP'),
+          x + 244,
+          Y,
+          19,
+          blue
+        )
         text('损失 ' + dead + ' 台', x + 455, Y, 18, muted)
-        text('战损 ' + c.damage[i] + ' / 3', x + 635, Y, 18, c.damage[i] ? red : green)
+        text(
+          suspended ? '无战损' : '战损 ' + c.damage[i] + ' / 3',
+          x + 635,
+          Y,
+          18,
+          c.damage[i] ? red : green
+        )
       })
-      text('每队损失两台起增加一层战损，轻损或轮休可恢复一层。', x + 35, y + 391, 17, muted)
+      if (suspended) {
+        text('重试会保留本次编成。返回战役时，所有体验设置将被丢弃。', x + 35, y + 391, 17, muted)
+        btn(x + 34, y + 425, 213, 58, '返回战役', returnToCampaign, blue)
+        btn(x + 262, y + 425, 225, 58, '换关整备', showMap)
+        btn(x + 504, y + 425, 307, 58, '立即重试  ▶', () => begin(), ink, gold)
+        return
+      }
+      text(
+        r.complete
+          ? '三大战区 · 十五站接通。极光穿越铜焰峡谷，照亮归港。'
+          : across
+            ? '战区已稳固。下一战  ·  ' + C.sectors[c.sector].text
+            : '每队损失两台起增加一层战损，轻损或轮休可恢复一层。',
+        x + 35,
+        y + 391,
+        17,
+        muted
+      )
       btn(x + 34, y + 425, 213, 58, '机库整备', () => {
         result = null
         mode = 'hangar'
@@ -427,8 +660,8 @@
         y + 425,
         307,
         58,
-        r.complete ? '再启战役' : r.win ? '下一战  ▶' : '立即再战  ▶',
-        () => (r.complete ? (modal = 'reset') : begin()),
+        r.complete ? '再启战役' : across ? '进入新战区  ▶' : r.win ? '下一战  ▶' : '立即再战  ▶',
+        () => (r.complete ? (modal = 'reset') : across ? showMap() : begin()),
         ink,
         gold
       )
@@ -449,7 +682,13 @@
     function zoom(change, around) {
       const p = around && world(around)
       cam.z =
-        change > 0 ? (cam.z === 0 ? 1 : Math.min(2.5, cam.z + 0.3)) : cam.z <= 1.01 ? 0 : cam.z - 0.3
+        change > 0
+          ? cam.z === 0
+            ? 1
+            : Math.min(2.5, cam.z + 0.3)
+          : cam.z <= 1.01
+            ? 0
+            : cam.z - 0.3
       if (p) {
         const q = world(around)
         cam.x += p.x - q.x
@@ -518,7 +757,8 @@
       }
       const machine = u.kind === 'ram' || def.heal
       if (moving && machine)
-        for (const k of [-1, 1]) oval(x + k * 10 + step * 6 * k, Y + 6, 7, 4, ink, metalColor(id), 1.5)
+        for (const k of [-1, 1])
+          oval(x + k * 10 + step * 6 * k, Y + 6, 7, 4, ink, metalColor(id), 1.5)
       sprite(g, x, Y + (machine && moving ? Math.abs(step) * 3 : 0), u.kind, id, u.aim, 1.13)
       if (u.flash) oval(x, Y - 16, 19, 14, '#fff0bb77')
       if (u.hp < u.max * 0.4 && !def.heal) {
@@ -651,7 +891,13 @@
         oval(X, Y, 7, 7, team[p.owner] || cream, ink, 1.5)
       }
       for (const u of live)
-        rect(x + (u.x * w) / C.W - 2, y + (u.y * h) / C.H - 2, 5, 5, team[u.group === -1 ? 2 : u.side])
+        rect(
+          x + (u.x * w) / C.W - 2,
+          y + (u.y * h) / C.H - 2,
+          5,
+          5,
+          team[u.group === -1 ? 2 : u.side]
+        )
       const a = Math.min(w / 2, ((W / v.z) * w) / C.W / 2),
         d = Math.min(h / 2, ((v.h / v.z) * h) / C.H / 2)
       const X = x + (cam.x * w) / C.W,
@@ -668,8 +914,35 @@
       rect(0, H - 96, W, 96, panel)
       line(0, 56, W, 56, gold, 2)
       line(0, H - 96, W, H - 96, border, 2)
-      text(map.land.name, 19, 29, 22)
-      text('占二站  /  先传满 36 格', 121, 30, 18, muted)
+      if (suspended) btn(10, 6, 124, 45, '退出体验模式', returnToCampaign, blue, steel, 17)
+      text(map.land.name, suspended ? 144 : 17, 29, 20, suspended ? blue : cream)
+      text(mission(map.land) + ' · 36 格', suspended ? 214 : 121, 30, suspended ? 16 : 17, gold)
+      const raid = map.land.raids?.[b.wave]
+      if (raid && raid.at - b.t <= 6) {
+        box(W - 216, 67, 198, 39, shadow, red)
+        const [x, y] = raid.entry
+        const direction =
+          map.land.raids[b.wave + 1]?.at === raid.at
+            ? '多路'
+            : x > 1200
+              ? '东侧'
+              : y < 400
+                ? '北侧'
+                : '南侧'
+        text(
+          direction +
+            '反攻' +
+            (direction === '多路' ? '' : ' ' + raid.route[0]) +
+            '  ·  ' +
+            Math.ceil(raid.at - b.t) +
+            ' 秒',
+          W - 117,
+          87,
+          18,
+          cream,
+          'center'
+        )
+      }
       const time = Math.ceil(b.time)
       text(
         Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0'),
@@ -747,6 +1020,7 @@
       }
       if (
         brief &&
+        b.sector <= 5 &&
         sel.length > 1 &&
         b.t < 7 &&
         b.troops.every((u) => u.group < 0 || u.order === '守')
@@ -823,9 +1097,9 @@
         box(x, y, 928, 532, panel, gold)
         text('前线手册', x + 34, y + 44, 31, gold)
         const rows = [
-          ['战役', '从归港接通全部五座中继站。失利可能丢掉相邻前线。'],
+          ['战役', '三个战区共十五站。接通整区后进军下一区，体验模式不存档。'],
           ['传输', '地面单位进入圆圈 4 秒夺站。双方在场时暂停占领，该站停止计分。'],
-          ['胜负', '守住两站每秒 1 格，三站 2 格。先满 36 格获胜，超时同分判负。'],
+          ['胜负', '两站每秒 1 格，三站 2 格，须含指定站。先满 36 格或到时领先胜。'],
           ['选择', '点己方或底部组别，左键拖框。Ctrl / ⌘ + 数字编队，数字 1–9 召回。'],
           ['指挥', '点地或右键移动，点敌集火。S 驻守，R 停火撤退，F 调入一次后备。'],
           ['镜头', '触屏拖动、中键拖动或方向键平移。滚轮或 ± 缩放，点小地图定位。'],
@@ -845,7 +1119,11 @@
         box(x, y, 580, 258, panel, gold)
         text(reset ? '重新开始战役？' : '撤离当前战场？', x + 34, y + 50, 29)
         text(
-          reset ? '清除本地战役进度，回到归港。' : '本场按失败结算，可能损失前线。',
+          reset
+            ? '清除本地战役进度，回到归港。'
+            : suspended
+              ? '结束本次体验，不影响战役。'
+              : '本场按失败结算，可能损失前线。',
           x + 34,
           y + 105,
           20,
@@ -877,17 +1155,39 @@
         const x = W / 2 - 272,
           y = H / 2 - 211
         box(x, y, 544, 422, panel, blue)
-        text('战术暂停', W / 2, y + 56, 33, cream, 'center')
-        text(storageError ? '无法写入本地存档' : '战况已保存在本机', W / 2, y + 99, 18, muted, 'center')
+        text(suspended ? '体验模式  ·  暂停' : '战术暂停', W / 2, y + 56, 33, cream, 'center')
+        text(
+          suspended
+            ? '临时演练 · 不保存战果'
+            : storageError
+              ? '无法写入本地存档'
+              : '战况已保存在本机',
+          W / 2,
+          y + 99,
+          18,
+          muted,
+          'center'
+        )
         btn(x + 34, y + 138, 476, 66, '继续战斗', resume, ink, gold, 23)
         btn(x + 34, y + 220, 232, 62, '重玩本场', () => begin())
         btn(x + 278, y + 220, 232, 62, '前线手册', () => (modal = 'help'))
-        btn(x + 34, y + 299, 232, 62, quiet ? '开启音效' : '静音', mute)
+        btn(
+          x + 34,
+          y + 299,
+          232,
+          62,
+          suspended ? '换关整备' : '体验模式',
+          suspended ? showMap : trial,
+          blue
+        )
+        if (suspended) btn(x + 34, y + 370, 476, 45, '返回战役', returnToCampaign, gold)
+        else btn(x + 34, y + 370, 476, 45, quiet ? '开启音效' : '静音', mute, muted)
         btn(x + 278, y + 299, 232, 62, '撤离结算', () => (modal = 'leave'), red)
       }
     }
     function finish() {
-      result = C.settle(c, b)
+      result = suspended ? C.outcome(b) : C.settle(c, b)
+      focusFront()
       b = null
       land = null
       mode = 'result'
@@ -1017,7 +1317,9 @@
       const radius = (f.touch ? 31 : 22) / camera().z
       const d = (u) => Math.hypot(u.x - dst.x, u.y - (C.units[u.kind].air ? 35 : 13) - dst.y)
       const unit = b.troops
-        .filter((u) => u.hp > 0 && u.group !== -1 && d(u) < radius + 6 && (f.button !== 2 || u.side))
+        .filter(
+          (u) => u.hp > 0 && u.group !== -1 && d(u) < radius + 6 && (f.button !== 2 || u.side)
+        )
         .sort((a, v) => d(a) - d(v))[0]
       if (unit && unit.group >= 0) {
         b.selected = f.shift ? Array.from(new Set([...b.selected, unit.id])) : [unit.id]
@@ -1068,8 +1370,7 @@
       move,
       key,
       hide() {
-        pause()
-        save()
+        if (!paused) pause()
       },
       cancel() {
         finger = null

@@ -26,11 +26,11 @@ test('Five sectors are reachable, playable and connected', () => {
     const b = run(c, true, true)
     assert.equal(b.result, 'win')
     const r = C.settle(c, b)
-    assert.equal(r.complete, i === 5)
+    assert.equal(r.complete, false)
     if (i <= 3) C.service(c, i - 1, 0)
   }
   assert.equal(c.held.length, 6)
-  assert.equal(c.sector, -1)
+  assert.equal(c.sector, 6)
   assert.equal(C.level(c.xp[0]), 4)
 })
 test('Idle loses, reinforcement changes the last sector outcome', () => {
@@ -120,13 +120,13 @@ test('Anti-air, armor, cover and field repairs affect live combat', () => {
   assert(a.hp > injured)
 })
 test('Ground routes avoid every obstacle edge and end in distinct formation slots', () => {
-  for (let id = 1; id <= 5; id++) {
+  for (let id = 1; id <= 15; id++) {
     const m = C.field(id),
       c = C.campaign()
     c.sector = id
     const b = C.start(c)
     b.troops = b.troops.filter((u) => u.group >= 0)
-    b.wave = 5
+    b.wave = m.land.raids?.length || 5
     for (const p of b.points) {
       C.command(b, m, '行', p)
       for (let i = 0; i < 440; i++) {
@@ -156,4 +156,131 @@ test('Attrition is recoverable via reserve rotation and repairs', () => {
   C.service(c, 0, -1)
   assert.equal(c.damage[0], 0)
   assert.equal(c.scrap, 1)
+})
+
+test('Full campaign from a fresh save, no grinding, all victories by transmission', () => {
+  const c = C.campaign()
+  for (let id = 1; id <= 15; id++) {
+    assert.equal(c.sector, id)
+    assert(C.open(c, id))
+    assert.equal(run(c, false, false).result, 'loss')
+    const b = C.start(c),
+      map = C.field(id)
+    const first = [8, 12].includes(id) ? 2 : 1
+    const second = [6, 14, 15].includes(id) ? 2 : id === 10 ? 1 : 0
+    C.command(b, map, '行', b.points[first])
+    for (let n = 0; n < 3002 && !b.result; n++) {
+      if (n === 240) {
+        assert(C.reinforce(b, map, c))
+        C.command(b, map, '行', b.points[second])
+      }
+      if (n === 280 && [10, 14].includes(id)) {
+        b.selected = b.troops.filter((u) => u.group === (id === 10 ? 0 : 1)).map((u) => u.id)
+        C.command(b, map, '行', b.points[id === 10 ? 0 : 2])
+      }
+      C.tick(b, map, c)
+      for (const u of b.troops) if (!C.units[u.kind].air) assert(map.free(u.x, u.y))
+    }
+    console.log(
+      JSON.stringify({
+        sector: id,
+        score: b.score.map(Math.round),
+        time: Math.round(b.t),
+        idle: 'loss',
+      })
+    )
+    assert.equal(b.result, 'win', 'sector ' + id)
+    assert.equal(Math.round(b.score[0]), 36, 'sector ' + id)
+    const result = C.settle(c, b)
+    assert.equal(result.complete, id === 15)
+    assert.equal(result.rewards, id % 5 ? 3 : 5)
+    assert.equal(c.sector, id === 15 ? -1 : id + 1)
+    if (id <= 3) C.service(c, id - 1, 0)
+    for (let i = 0; i < 3; i++) if (c.damage[i]) C.service(c, i, -1)
+    assert(c.scrap >= 0)
+  }
+  assert.equal(c.held.length, 16)
+  assert.equal(c.round, 16)
+})
+test('New theaters branch, reconverge and protect supply lines on defeat', () => {
+  for (const id of [6, 11]) {
+    const c = { ...C.campaign(), sector: id, held: Array.from({ length: id }, (_, i) => i) }
+    assert(C.open(c, id))
+    assert(!C.open(c, id + 1))
+    C.settle(c, run(c, false, false))
+    assert.equal(c.held.length, id)
+    assert.equal(c.sector, id)
+    c.held.push(id)
+    assert(C.open(c, id + 2) && C.open(c, id + 1))
+    c.held.push(id + 2)
+    assert(!C.open(c, id + 3))
+    c.held.push(id + 1)
+    assert(C.open(c, id + 3))
+    assert(!C.open(c, id + 4))
+  }
+})
+test('Relay pairs require both named stations and give a bonus for three', () => {
+  const c = { ...C.campaign(), sector: 14 },
+    b = C.start(c),
+    m = C.field(14)
+  b.wave = m.land.raids.length
+  b.troops = []
+  b.points[0].owner = b.points[1].owner = 0
+  C.tick(b, m, c)
+  assert.equal(b.score[0], 0)
+  b.points[2].owner = 0
+  C.tick(b, m, c)
+  assert.equal(b.score[0], C.DT * 2)
+  b.points[0].owner = 1
+  C.tick(b, m, c)
+  assert(Math.abs(b.score[0] - C.DT * 3) < 1e-6)
+})
+test('Each deployment and relay connects to all three stations by clear ground segments', () => {
+  for (let id = 1; id <= 15; id++) {
+    const m = C.field(id),
+      b = C.start({ ...C.campaign(), sector: id })
+    const points = b.points
+    const entries = (m.land.raids || []).map((r) => m.near(...r.entry))
+    for (const p of points) {
+      assert(m.free(p.x, p.y))
+      for (let from of [...points, ...b.troops, ...entries, m.near(90, 394)]) {
+        const path = m.path(from, p)
+        assert(path.length)
+        for (const next of path) {
+          assert(m.clear(from, next))
+          from = next
+        }
+        assert.equal(C.distance(from, p), 0)
+      }
+    }
+  }
+})
+
+test('Resting squads catch up after a win without changing original campaign rewards', () => {
+  for (const id of [1, 6, 11]) {
+    const c = { ...C.campaign(), sector: id, held: Array.from({ length: id }, (_, i) => i) }
+    const b = C.start(c)
+    b.result = 'win'
+    const report = C.settle(c, b)
+    assert.deepEqual(c.xp, [2, 2, id === 1 ? 0 : 1])
+    assert.equal(report.report[c.reserve].gain, c.xp[c.reserve])
+  }
+})
+test('Trial rosters apply to starter and reserve without changing standard squads', () => {
+  const c = C.campaign()
+  const standard = JSON.stringify(C.squads)
+  c.roster = C.squads.map((s) => s.types.slice())
+  c.roster[0].fill('wing')
+  c.roster[2].fill('pike')
+  c.gear = [1, 0, 2]
+  const b = C.start(c)
+  assert(
+    b.troops
+      .filter((u) => u.group === 0)
+      .every((u) => u.kind === 'wing' && u.speed > C.units.wing.speed)
+  )
+  b.t = 13
+  assert(C.reinforce(b, C.field(1), c))
+  assert(C.selected(b).every((u) => u.kind === 'pike' && u.range > C.units.pike.range))
+  assert.equal(JSON.stringify(C.squads), standard)
 })

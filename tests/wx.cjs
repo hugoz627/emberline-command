@@ -6,7 +6,8 @@ const assert = require('node:assert/strict')
 const storage = {},
   labels = new Set()
 const read = () => JSON.parse(storage['emberline.v1'])
-let commands = 0
+let commands = 0,
+  writes = 0
 function boot() {
   let time = 10000,
     raf
@@ -22,6 +23,7 @@ function boot() {
     getMenuButtonBoundingClientRect: () => ({ bottom: 32 }),
     getStorageSync: (key) => storage[key],
     setStorageSync: (key, value) => {
+      writes++
       storage[key] = value
     },
     createCanvas() {
@@ -35,7 +37,8 @@ function boot() {
         ctx[op] = (...args) => {
           commands++
           for (const n of args)
-            if (typeof n === 'number' && !Number.isFinite(n)) throw Error('Invalid canvas coordinate')
+            if (typeof n === 'number' && !Number.isFinite(n))
+              throw Error('Invalid canvas coordinate')
         }
       }
       return { getContext: () => ctx }
@@ -142,5 +145,62 @@ console.log(
     reload: true,
     win: true,
     upgrade: true,
+  })
+)
+
+// 隔离重启与切后台。所有体验步骤都不应触发存储写入。
+function checkTrial(snapshot) {
+  if (snapshot) storage['emberline.v1'] = snapshot
+  else delete storage['emberline.v1']
+  const count = writes
+  const test = boot()
+  const active = snapshot && read().b
+  const enter = () => (active ? test.gesture(336, 270) : test.gesture(319, 24))
+  enter()
+  labels.clear()
+  test.gesture(280, 71)
+  assert(labels.has('断牙隘'))
+  test.gesture(743, 321)
+  assert(labels.has('退出体验模式') && labels.has('断牙隘'))
+  test.step(36)
+  test.Hide()
+  test.Show()
+  assert(labels.has('体验模式  ·  暂停'))
+  test.gesture(336, 270)
+  test.gesture(456, 71)
+  test.gesture(472, 169)
+  test.gesture(743, 321)
+  test.step(1)
+  assert(labels.has('退出体验模式') && labels.has('永昼心'))
+  test.step(210)
+  assert(labels.has('体验模式  ·  演练失利'))
+  test.gesture(570, 321)
+  test.gesture(812, 18)
+  labels.clear()
+  test.gesture(421, 313)
+  assert(labels.has(active ? '战术暂停' : '烬线指挥官'))
+  enter()
+  test.gesture(743, 321)
+  test.step(20)
+  test.Hide()
+  labels.clear()
+  const again = boot()
+  again.Show()
+  assert(labels.has(active ? '战术暂停' : '烬线指挥官'))
+  assert(!labels.has('体验模式  ·  暂停'))
+  assert.equal(storage['emberline.v1'], snapshot)
+  assert.equal(writes, count)
+}
+checkTrial(storage['emberline.v1'])
+checkTrial(JSON.stringify(saved))
+checkTrial()
+console.log(
+  JSON.stringify({
+    runtime: 'wx-mock',
+    trialWrites: 0,
+    restart: true,
+    empty: true,
+    existingBattle: true,
+    crossTheater: true,
   })
 )

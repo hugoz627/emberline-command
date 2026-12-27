@@ -299,6 +299,30 @@
       '#564d4d',
       '#ff9b58',
     ],
+    [
+      '#783e37',
+      '#aa5540',
+      '#ce7849',
+      '#643135',
+      '#502b34',
+      '#ffcb85',
+      '#925142',
+      '#291e30',
+      '#66343c',
+      '#ffc573',
+    ],
+    [
+      '#254156',
+      '#377780',
+      '#629ea3',
+      '#1d3454',
+      '#26355a',
+      '#b5fbe5',
+      '#456988',
+      '#101e36',
+      '#34455e',
+      '#88ffe6',
+    ],
   ]
   function terrain(create, map, id) {
     const { W, H } = C,
@@ -330,6 +354,24 @@
         line(x, y + 1, X, Y + 1, rim + '55', 1)
         x = X
         y = Y
+      }
+    }
+    // 断层火脉与海冰裂纹留在地表下层，避免混淆实际阻挡。
+    if (map.land.theme >= 3) {
+      const ice = map.land.theme === 4
+      for (let i = 0; i < 16; i++) {
+        let x = pick(W),
+          y = pick(H)
+        for (let j = 0; j < 9; j++) {
+          const X = x + pick(86) - 43,
+            Y = y + pick(85)
+          line(x, y, X, Y, black + '55', ice ? 5 : 13)
+          line(x, y, X, Y, ice ? '#93ffd276' : '#ff995f99', ice ? 2 : 4)
+          if (ice) line(x, y, x + 52, y + 12, rim + '55')
+          else oval(x, y, 7, 4, spark + '80')
+          x = X
+          y = Y
+        }
       }
     }
     const route = [[0, 402], ...map.land.points, [W, 400]]
@@ -424,7 +466,11 @@
             h = 7 + pick(12)
           poly(
             [X, y, X - 5, y - h, X + 2, y - 4, X + 7, y - h * 0.8, X + 4, y],
-            map.land.theme === 1 ? '#badae2' : '#6c5735',
+            [1, 4].includes(map.land.theme)
+              ? '#badae2'
+              : map.land.theme === 3
+                ? '#ff994a'
+                : '#6c5735',
             clay,
             0.7
           )
@@ -445,7 +491,20 @@
         W = w * 40,
         H = h * 40
       poly(
-        [x, y, x + W, y, x + W + 27, y + H - 2, x + W + 17, y + H + 13, x + 17, y + H + 9, x, y + H],
+        [
+          x,
+          y,
+          x + W,
+          y,
+          x + W + 27,
+          y + H - 2,
+          x + W + 17,
+          y + H + 13,
+          x + 17,
+          y + H + 9,
+          x,
+          y + H,
+        ],
         ink + '57'
       )
       for (let j = 0; j < W; j += 10) {
@@ -475,7 +534,13 @@
       poly(roof, rock, clay, 3)
       poly(roof.slice(0, 8), null, rim, 3, false)
       for (let i = 0; i < w * h * 9; i++)
-        rect(x + pick(W - 8), y - 8 + pick(H - 28), 2 + pick(7), 2, [rim + '88', clay + '80'][pick(2)])
+        rect(
+          x + pick(W - 8),
+          y - 8 + pick(H - 28),
+          2 + pick(7),
+          2,
+          [rim + '88', clay + '80'][pick(2)]
+        )
       for (let j = 0; j < w * h; j++) boulder(x + 10 + pick(W - 20), y + pick(H - 38), 4 + pick(10))
       if (w >= 4) {
         crate(x + 14, y - 4, 62, 45)
@@ -519,25 +584,51 @@
     return canvas
   }
   // 战略地图使用带等高线的起伏地形，边界随中继站易手重绘。
-  function chart(create, c) {
+  function chart(create, page, preview, heldIds) {
     const W = 840,
       H = 560,
       canvas = create(W, H),
       g = canvas.getContext('2d')
     const { rect, line, oval, poly, dash, text, gradient } = pen(g),
-      rand = random(603)
-    const points = C.sectors.map((s) => s.pos.map((v, i) => v * (i ? H : W)))
-    const heights = [
-      '#142a35',
-      '#203e47',
-      '#485453',
-      '#646551',
-      '#7a7056',
-      '#937954',
-      '#ac8c62',
-      '#c59f74',
-      '#e3c48e',
-    ]
+      rand = random(603 + page)
+    const ids = C.pages[page]
+    const points = ids.map((id) => C.sectors[id].pos.map((v, i) => v * (i ? H : W)))
+    const heights =
+      page === 2
+        ? [
+            '#0d203c',
+            '#193057',
+            '#25466b',
+            '#305e83',
+            '#447d95',
+            '#4f9ea1',
+            '#89c9c2',
+            '#c5f1dc',
+            '#ecfff4',
+          ]
+        : page === 1
+          ? [
+              '#2a1d2e',
+              '#472636',
+              '#6e333b',
+              '#934137',
+              '#ae513c',
+              '#c4643c',
+              '#db864f',
+              '#f39966',
+              '#ffcf92',
+            ]
+          : [
+              '#142a35',
+              '#203e47',
+              '#485453',
+              '#646551',
+              '#7a7056',
+              '#937954',
+              '#ac8c62',
+              '#c59f74',
+              '#e3c48e',
+            ]
     const zones = [],
       levels = []
     for (let y = 0; y < H; y += 2) {
@@ -545,15 +636,15 @@
         level = 0
       for (let x = 0; x < W; x += 2) {
         const { cos, sin } = Math,
-          U = x + 12 * sin(y / 17) + 6 * sin(x / 7 + y / 5) + 3 * sin(y / 2),
-          V = y + 18 * cos(x / 39) + 6 * cos(x / 8) + 3 * cos(y / 3)
+          U = x + page * 79 + 12 * sin(y / 17) + 6 * sin(x / 7 + y / 5) + 3 * sin(y / 2),
+          V = y + page * 42 + 18 * cos(x / 39) + 6 * cos(x / 8) + 3 * cos(y / 3)
         let best = Infinity,
           zone = 0
         points.forEach(([a, b], i) => {
-          const d = (U - a) ** 2 + (V - b) ** 2
+          const d = (U - page * 79 - a) ** 2 + (V - page * 42 - b) ** 2
           if (d < best) {
             best = d
-            zone = i
+            zone = ids[i]
           }
         })
         const alt =
@@ -565,15 +656,16 @@
           0.24 * rand() -
           4 * Math.max(0, 1 - y / 111, 1 - x / 124, 1 - (W - x) / 106, 1 - (H - y) / 126)
         const n = C.clamp(Math.floor(alt), 0, 8),
-          own = c.held.includes(zone)
+          own = heldIds.includes(zone)
         rect(x, y, 2, 2, heights[n])
         if (n > 1) {
-          rect(x, y, 2, 2, own ? '#00728890' : zone === c.sector ? '#ffb04429' : '#61242438')
-          if (n !== level || levels[x] !== n) rect(x, y, 2, 2, n > level ? '#ffe2a036' : '#181c2860')
+          rect(x, y, 2, 2, own ? '#00728890' : zone === preview ? '#ffb04429' : '#61242438')
+          if (n !== level || levels[x] !== n)
+            rect(x, y, 2, 2, n > level ? '#ffe2a036' : '#181c2860')
         }
         for (const other of [prev, zones[x]])
           if (other >= 0 && other !== zone) {
-            const front = own !== c.held.includes(other)
+            const front = own !== heldIds.includes(other)
             rect(x - 2, y - 2, front ? 5 : 3, front ? 5 : 3, front ? blue : '#271e1ba0')
           }
         prev = zones[x] = zone
@@ -594,19 +686,25 @@
       }
     }
     rect(0, 0, W, H, gradient(0, H, '#08192388', '#08192300', '#08192300', '#081923bb'))
-    for (const [i, s] of C.sectors.entries())
-      for (const n of s.links) {
+    for (const i of ids)
+      for (const n of C.sectors[i].links) {
         if (n < i) continue
-        const held = c.held.includes(n) || c.held.includes(i)
-        line(...points[i], ...points[n], ink + '99', 7)
-        dash(...points[i], ...points[n], held ? cream : '#d48069', 3, 8)
+        const held = heldIds.includes(n) || heldIds.includes(i)
+        line(...points[ids.indexOf(i)], ...points[ids.indexOf(n)], ink + '99', 7)
+        dash(...points[ids.indexOf(i)], ...points[ids.indexOf(n)], held ? cream : '#d48069', 3, 8)
       }
     // 方位标与地理铭文
     poly([57, 46, 68, 85, 57, 77, 46, 85], cream, ink, 1.5)
     poly([57, 46, 57, 77, 46, 85], ink)
     text('N', 57, 32, 16, cream, 'center')
-    text('盐 海 盆 地', 32, 516, 20, cream)
-    text('S A L I N E   /   0 7', 33, 539, 12, cream)
+    text(C.theaters[page].split('').join(' '), 32, 516, 20, cream)
+    text(
+      ['S A L I N E   /   0 1', 'C O P P E R   /   0 2', 'T I D E   /   0 3'][page],
+      33,
+      539,
+      12,
+      cream
+    )
     oval(57, 68, 25, 25, null, cream + '77', 1)
     return canvas
   }
@@ -614,8 +712,8 @@
     const canvas = create(440, 258),
       g = canvas.getContext('2d')
     const { rect, line, poly, gradient, oval } = pen(g),
-      rand = random(56)
-    const cool = theme === 1
+      rand = random(56 + theme)
+    const cool = theme === 1 || theme === 4
     rect(
       0,
       0,
@@ -624,11 +722,38 @@
       gradient(
         0,
         228,
-        ...(cool ? ['#386078', '#a7decf', '#fff0b5'] : ['#9d4d38', '#fb9851', '#fadc89'])
+        ...(theme === 4
+          ? ['#131b47', '#397a9a', '#86ffdf']
+          : theme === 3
+            ? ['#622b48', '#f26439', '#ffd583']
+            : cool
+              ? ['#386078', '#a7decf', '#fff0b5']
+              : ['#9d4d38', '#fb9851', '#fadc89'])
       )
     )
-    oval(319, 79, 55, 55, '#fff1ac')
-    for (let i = 0; i < 73; i++) rect(rand() * 440, rand() * 146, rand() * 118, rand() * 3, '#ffeca838')
+    if (theme === 4) {
+      for (let i = 0; i < 220; i++) {
+        const x = i * 2,
+          y = 54 + Math.sin(i / 42) * 26 + Math.cos(i / 15) * 9
+        line(x, y, x + 31, y - 85 - rand() * 40, '#57f9c84f', 2)
+        line(x, y, x + 4, y - 12, '#b1fada61', 2)
+      }
+      for (let i = 0; i < 70; i++) oval(rand() * 440, rand() * 112, 1, 1, cream)
+      oval(316, 70, 29, 29, '#c6f3eb')
+    } else oval(319, 79, 55, 55, '#fff1ac')
+    if (theme === 3) {
+      poly(
+        [
+          0, 180, 0, 59, 61, 54, 90, 76, 104, 148, 253, 152, 265, 102, 319, 92, 324, 134, 397, 83,
+          440, 73, 440, 176,
+        ],
+        '#71353a'
+      )
+      for (let i = 0; i < 35; i++)
+        line(0, 65 + i * 3, 62 + rand() * 25, 62 + i * 3, '#ff914562', 1.5)
+    }
+    for (let i = 0; i < 73; i++)
+      rect(rand() * 440, rand() * 146, rand() * 118, rand() * 3, '#ffeca838')
     for (let j = 0; j < 4; j++) {
       const color = (
         cool
@@ -662,7 +787,7 @@
     g.save()
     g.translate(158, 229)
     g.scale(4.55, 4.55)
-    model(g, 'ram', 0, 0.52, 1)
+    model(g, theme === 4 ? 'kite' : theme === 3 ? 'pike' : 'ram', 0, 0.52, 1)
     g.restore()
     g.save()
     g.translate(296, 212)
