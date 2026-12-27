@@ -1,0 +1,12 @@
+{
+  "description": "烬线指挥官 · 离线战役",
+  "compileType": "game",
+  "isGameTourist": true,
+  "appid": "touristappid",
+  "projectname": "emberline-command",
+  "setting": {
+    "es6": true,
+    "minified": false,
+    "urlCheck": true
+  }
+}
