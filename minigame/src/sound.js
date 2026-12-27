@@ -3,19 +3,39 @@
   'use strict'
   function effects(open) {
     let audio = null,
+      interrupted = false,
       failed = false
     const last = {}
+    // 部分运行时返回 Promise，系统暂时拒绝播放时允许下一次手势重试。
+    function changeState(method) {
+      try {
+        const pending = audio[method]()
+        if (pending && pending.catch)
+          pending.catch(() => {
+            interrupted = true
+          })
+      } catch (e) {
+        interrupted = true
+      }
+    }
+    function suspend() {
+      if (interrupted) return
+      interrupted = true
+      if (audio && audio.suspend) changeState('suspend')
+    }
     function unlock() {
       if (failed) return
       try {
         if (!audio) audio = open()
-        if (audio && audio.state === 'suspended' && audio.resume) audio.resume()
+        const resume = interrupted || (audio && audio.state === 'suspended')
+        interrupted = false
+        if (audio && resume && audio.resume) changeState('resume')
       } catch (e) {
         failed = true
       }
     }
     function play(kind) {
-      if (!audio || failed) return
+      if (!audio || failed || interrupted) return
       try {
         const t = audio.currentTime || 0
         if (t - (last[kind] === undefined ? -1 : last[kind]) < 0.09) return
@@ -55,7 +75,7 @@
         failed = true
       }
     }
-    return { unlock, play }
+    return { unlock, play, suspend }
   }
   if (typeof module !== 'undefined') module.exports = effects
   else root.EmberSound = effects

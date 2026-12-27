@@ -3,16 +3,29 @@ const vm = require('node:vm')
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
+const root = process.argv[2]
+  ? path.resolve(process.argv[2])
+  : path.resolve(__dirname, '../minigame')
+assert.equal(
+  JSON.parse(fs.readFileSync(path.join(root, 'game.json'))).deviceOrientation,
+  'landscape'
+)
+assert.equal(
+  JSON.parse(fs.readFileSync(path.join(root, 'project.config.json'))).compileType,
+  'game'
+)
 const storage = {},
   labels = new Set()
 const read = () => JSON.parse(storage['emberline.v1'])
 let commands = 0,
   writes = 0
-function boot() {
+function boot(overrides = {}) {
   let time = 10000,
     raf
   const handlers = {},
     modules = {}
+  let screen
+  const viewport = {}
   const wx = {
     getWindowInfo: () => ({
       windowWidth: 900,
@@ -41,7 +54,23 @@ function boot() {
               throw Error('Invalid canvas coordinate')
         }
       }
-      return { getContext: () => ctx }
+      const canvas = { getContext: () => ctx }
+      if (!screen) {
+        screen = canvas
+        // 屏幕每帧第一次平移定位可玩区域，图集和静态图层不计入。
+        let first
+        const { fillRect, translate } = ctx
+        ctx.fillRect = (x, y, w, h) => {
+          fillRect(x, y, w, h)
+          if (x === 0 && y === 0 && w === screen.width && h === screen.height) first = true
+        }
+        ctx.translate = (x, y) => {
+          translate(x, y)
+          if (first) Object.assign(viewport, { x, y, width: screen.width, height: screen.height })
+          first = false
+        }
+      }
+      return canvas
     },
   }
   for (const name of [
@@ -52,10 +81,12 @@ function boot() {
     'Show',
     'Hide',
     'WindowResize',
+    'AudioInterruptionBegin',
   ])
     wx['on' + name] = (cb) => {
       handlers[name] = cb
     }
+  Object.assign(wx, overrides)
   const context = vm.createContext({
     wx,
     Date: { now: () => time },
@@ -64,6 +95,7 @@ function boot() {
     },
   })
   function load(file) {
+    assert(file.startsWith(root + path.sep))
     if (modules[file]) return modules[file].exports
     const m = (modules[file] = { exports: {} })
     const source = fs.readFileSync(file, 'utf8')
@@ -73,7 +105,7 @@ function boot() {
     return m.exports
   }
   assert.equal(vm.runInContext('typeof document + typeof window', context), 'undefinedundefined')
-  load(path.resolve(__dirname, '../minigame/game.js'))
+  load(path.join(root, 'game.js'))
   function step(n) {
     for (let i = 0; i < n; i++) {
       time += 200
@@ -88,9 +120,10 @@ function boot() {
     handlers.TouchMove({ touches: [point(X, Y)] })
     handlers.TouchEnd({ touches: [], changedTouches: [point(X, Y)] })
   }
-  return { step, gesture, ...handlers }
+  return { step, gesture, viewport, ...handlers }
 }
 const wx = boot()
+assert.deepEqual(wx.viewport, { x: 58, y: 70, width: 1800, height: 850 })
 assert(labels.has('烬线指挥官'))
 wx.Show()
 wx.step(1)
@@ -227,3 +260,110 @@ console.log(
     armory: true,
   })
 )
+
+// 右上角接口失败时，预留 46 像素；窗口暂时为空时保留上次布局。
+delete storage['emberline.v1']
+let width = 900
+let opened = 0,
+  resumed = 0,
+  stopped = 0,
+  played = 0
+const device = boot({
+  getWindowInfo: undefined,
+  getSystemInfoSync: () => ({
+    windowWidth: width,
+    windowHeight: 436,
+    pixelRatio: 3,
+    safeArea: { left: 29, right: 871, top: 0, bottom: 428 },
+  }),
+  getMenuButtonBoundingClientRect() {
+    throw Error('Unavailable')
+  },
+  createWebAudioContext() {
+    opened++
+    return {
+      sampleRate: 8000,
+      resume() {
+        resumed++
+      },
+      suspend() {
+        stopped++
+      },
+      createBuffer: (_, n) => ({ getChannelData: () => new Float32Array(n) }),
+      createBufferSource: () => ({
+        connect() {},
+        start() {
+          played++
+        },
+      }),
+    }
+  },
+})
+assert.deepEqual(device.viewport, { x: 58, y: 92, width: 1800, height: 872 })
+const finger = { pageX: 29 + 743, pageY: 46 + 321 }
+const start = () => device.TouchStart({ touches: [finger] })
+const end = () => device.TouchEnd({ touches: [], changedTouches: [finger] })
+assert.equal(opened, 0)
+start()
+device.TouchCancel()
+end()
+start()
+device.TouchStart({ touches: [finger, finger] })
+end()
+assert.equal(storage['emberline.v1'], undefined)
+width = 0
+device.WindowResize()
+width = 900
+start()
+end()
+assert.equal(read().b.sector, 1)
+assert.equal(played, 1)
+device.step(5)
+device.AudioInterruptionBegin()
+const interrupted = storage['emberline.v1']
+device.step(25)
+assert.equal(storage['emberline.v1'], interrupted)
+device.Hide()
+device.gesture(421, 172)
+device.step(10)
+assert.equal(resumed, 0)
+device.Show()
+assert.equal(resumed, 0)
+device.gesture(421, 172)
+assert.equal(resumed, 1)
+assert.equal(opened, 1)
+assert.equal(stopped, 1)
+device.step(25)
+assert(read().b.t > JSON.parse(interrupted).b.t)
+console.log(
+  JSON.stringify({
+    runtime: 'wx-mock',
+    cancelled: true,
+    fallback: true,
+    audio: { opened, resumed, stopped, played },
+  })
+)
+
+// 从打包目录的战区表取按钮位置，经原生触摸回调逐关开战。
+const C = require(path.join(root, 'src/core.js'))
+const before = writes
+delete storage['emberline.v1']
+const trial = boot()
+const scale = 382 / 568
+const tap = (x, y) => trial.gesture(x * scale, y * scale)
+for (let id = 1; id <= 15; id++) {
+  tap(470, 36)
+  const w = 842 / scale
+  const mw = w - 460
+  tap(23 + ((C.area(id) + 0.5) * (mw + 9)) / 3, 105)
+  const sector = C.sectors[id]
+  tap(23 + mw * sector.pos[0], 142 + 406 * sector.pos[1])
+  labels.clear()
+  tap(w - 150, 480)
+  trial.step(1)
+  assert(labels.has('退出体验模式') && labels.has(sector.name), 'Launch sector ' + id)
+  tap(98, 28)
+}
+assert.equal(writes, before)
+assert.equal(storage['emberline.v1'], undefined)
+console.log(JSON.stringify({ runtime: 'wx-mock', trialLaunches: 15, writes: 0 }))
