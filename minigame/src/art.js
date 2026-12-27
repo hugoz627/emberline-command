@@ -208,6 +208,150 @@
       box(8, 0, 15, 16, 9, 5, dark, 3)
       rod(5, -2, 20, 12, -2, 20, light, 2)
       box(-11, 0, 15, 8, 10, 4, stripe)
+    } else if (['falcon', 'bomb', 'tender'].includes(kind)) {
+      for (const k of sides) {
+        const wing = (
+          kind === 'falcon'
+            ? [
+                [-25, 5],
+                [4, 4],
+                [13, 25],
+                [-5, 19],
+              ]
+            : kind === 'bomb'
+              ? [
+                  [-16, 4],
+                  [9, 5],
+                  [4, 31],
+                  [-13, 31],
+                ]
+              : [
+                  [-10, 4],
+                  [10, 4],
+                  [12, 23],
+                  [-12, 23],
+                ]
+        ).map(([x, y]) => [x, y * k])
+        prism(k === 1 ? wing : wing.reverse(), 7, 5, paint)
+        if (kind === 'tender') {
+          oval(...point(0, k * 22, 13), 12, 8, dark[2], porcelain[0], 3)
+          oval(...point(0, k * 22, 13), 7, 4, paint[1], light, 2)
+        } else if (kind === 'bomb') {
+          for (const j of [14, 23]) {
+            box(-1, k * j, 11, 22, 7, 6, dark, 3)
+            box(7, k * j, 15, 5, 6, 3, stripe)
+          }
+        } else {
+          barrel(k * 7, 10, 26, 2)
+          rod(-21, k * 6, 10, -32, k * 8, 10, light, 4)
+        }
+      }
+      if (kind === 'falcon') {
+        prism(
+          [
+            [-24, -7],
+            [5, -7],
+            [34, 0],
+            [5, 7],
+            [-24, 7],
+            [-15, 0],
+          ],
+          11,
+          7,
+          paint
+        )
+        box(3, 0, 18, 21, 7, 4, porcelain, 3)
+      } else {
+        box(0, 0, 8, kind === 'bomb' ? 45 : 32, 20, 11, paint, 6)
+        box(12, 0, 19, 8, 14, 4, dark)
+        rod(16, -5, 23, 16, 5, 23, light, 2)
+        box(-5, 0, 19, 16, 15, 4, porcelain)
+        if (kind === 'tender') {
+          rod(-11, 0, 24, 1, 0, 24, green, 4)
+          rod(-5, -6, 24, -5, 6, 24, green, 4)
+        } else for (const y of [-4, 0, 4]) rod(-11, y, 24, 0, y, 24, ink, 2)
+      }
+    } else if (!['lynx', 'kite', 'pike'].includes(kind)) {
+      const tracked = ['guard', 'ember', 'mortar', 'relay'].includes(kind)
+      for (const k of sides) {
+        if (tracked) {
+          box(0, k * 14, 0, 38, 10, 9, dark, 3)
+          for (let x = -13; x < 17; x += 6) rod(x, k * 10, 9, x, k * 18, 9, metal[0], 2)
+        } else for (const x of [-12, 12]) box(x, k * 11, 0, 11, 8, 11, dark, 2)
+      }
+      box(0, 0, 6, 35, 24, 8, paint, 4)
+      box(10, 0, 14, 11, 18, 5, dark, 2)
+      rod(16, -6, 17, 16, 6, 17, light, 2)
+      if (kind === 'guard') {
+        for (const k of sides) {
+          box(16, k * 12, 3, 7, 24, 27, paint, 2)
+          box(16, k * 12, 30, 8, 23, 3, porcelain)
+          rod(20, k * 2, 24, 20, k * 21, 24, light, 3)
+          barrel(k * 4, 20, 25)
+        }
+        box(-6, 0, 14, 19, 21, 12, metal, 4)
+      } else if (kind === 'dash') {
+        for (const k of sides) {
+          box(-9, k * 13, 10, 24, 6, 6, stripe)
+          rod(-21, k * 13, 13, -31, k * 13, 13, light, 3)
+        }
+        prism(
+          [
+            [6, -19],
+            [36, 0],
+            [6, 19],
+            [16, 0],
+          ],
+          9,
+          8,
+          porcelain
+        )
+        box(-3, 0, 14, 16, 13, 10, paint, 4)
+      } else if (kind === 'ember') {
+        for (const k of sides) {
+          box(-7, k * 10, 14, 24, 10, 13, stripe, 4)
+          box(-7, k * 10, 27, 6, 10, 1, metal)
+        }
+        barrel(0, 20, 23, 8)
+        box(25, 0, 18, 8, 12, 9, dark)
+        rod(29, -4, 22, 29, 4, 22, '#ff802a', 4)
+      } else if (kind === 'rail') {
+        for (const k of sides) {
+          rod(-7, k * 7, 14, -20, k * 23, 1, metal[2], 5)
+          rod(-7, k * 7, 15, -20, k * 23, 2, porcelain[0], 2)
+          barrel(k * 3, 22, 36, 2)
+        }
+        box(-6, 0, 14, 22, 14, 12, paint, 3)
+        rod(3, 0, 26, 34, 0, 26, light, 2)
+      } else if (kind === 'mortar') {
+        box(-3, 0, 14, 24, 25, 8, metal, 4)
+        rod(-4, 0, 20, 5, 0, 37, ink, 18)
+        rod(-4, 0, 20, 5, 0, 37, paint[0], 14)
+        oval(...point(5, 0, 37), 10, 6, ink, gold, 3)
+      } else if (kind === 'mark') {
+        rod(-5, 0, 14, -5, 0, 34, metal[2], 6)
+        oval(...point(-5, 0, 34), 17, 10, porcelain[1], paint[0], 4)
+        oval(...point(-5, 0, 35), 8, 5, ink, light, 2)
+        rod(-5, 0, 35, 8, 0, 44, gold, 3)
+      } else if (kind === 'frost') {
+        for (const k of sides) {
+          box(-3, k * 9, 14, 8, 6, 21, dark)
+          for (const z of [24, 30, 36]) box(-3, k * 9, z, 16, 10, 2, porcelain)
+          rod(-3, k * 9, 38, -3, k * 9, 44, light, 3)
+        }
+        barrel(0, 17, 21)
+      } else if (kind === 'flag') {
+        rod(-8, 0, 15, -8, 0, 45, ink, 4)
+        poly([...point(-8, 0, 45), ...point(19, 0, 40), ...point(-8, 0, 30)], light, ink, 2)
+        box(-8, 0, 14, 14, 17, 10, porcelain)
+        barrel(-8, 16, 16)
+      } else if (kind === 'relay') {
+        for (const k of sides) {
+          box(-5, k * 11, 11, 29, 14, 13, paint)
+          for (const x of [-14, -5, 4]) box(x, k * 11, 24, 6, 11, 5, stripe)
+        }
+        barrel(0, 20, 18)
+      }
     } else {
       const heavy = kind === 'pike',
         aa = kind === 'kite',
@@ -245,20 +389,32 @@
     }
   }
   function atlas(create) {
-    const sheet = create(16 * 96, 18 * 96),
-      ctx = sheet.getContext('2d'),
-      kinds = Object.keys(C.units)
-    for (let row = 0; row < 18; row++)
-      for (let i = 0; i < 16; i++) {
-        ctx.save()
-        ctx.translate(i * 96 + 48, row * 96 + 65)
-        ctx.scale(1.14, 1.14)
-        model(ctx, kinds[row % 6], Math.floor(row / 6), (i * TAU) / 16)
-        ctx.restore()
-      }
+    // 各阵营独立图集，按需绘制行，避免超高画布和首次打开批量构建。
+    const kinds = Object.keys(C.units),
+      sheets = [],
+      ready = new Set()
     return (g, x, y, kind, side, angle, s = 1) => {
-      const col = (Math.round((angle * 16) / TAU) + 16) % 16,
-        row = side * 6 + kinds.indexOf(kind)
+      // 绿色友军只使用头两行。旧档带来更多种类时再分配完整图集。
+      const rows = side === 2 && kinds.indexOf(kind) < 2 ? 2 : kinds.length
+      if (!sheets[side] || sheets[side].height < rows * 96) {
+        sheets[side] = create(16 * 96, rows * 96)
+        for (let n = 0; n < kinds.length; n++) ready.delete(side * kinds.length + n)
+      }
+      const sheet = sheets[side],
+        row = kinds.indexOf(kind),
+        key = side * kinds.length + row
+      if (!ready.has(key)) {
+        const ctx = sheet.getContext('2d')
+        for (let i = 0; i < 16; i++) {
+          ctx.save()
+          ctx.translate(i * 96 + 48, row * 96 + 65)
+          ctx.scale(1.14, 1.14)
+          model(ctx, kind, side, (i * TAU) / 16)
+          ctx.restore()
+        }
+        ready.add(key)
+      }
+      const col = (Math.round((angle * 16) / TAU) + 16) % 16
       g.drawImage(sheet, col * 96, row * 96, 96, 96, x - s * 48, y - s * 65, 96 * s, 96 * s)
     }
   }

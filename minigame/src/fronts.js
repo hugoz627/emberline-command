@@ -34,7 +34,7 @@
       ],
       required: 'B',
       raids: [
-        raid(0, 'east', 'B', 'ram', 'pike', 'pike', 'kite'),
+        raid(0, 'east', 'B', 'ram', 'rail', 'pike', 'kite'),
         raid(0, 'ridge', 'CB', 'lynx', 'ram', 'wing'),
         raid(16, 'rear', 'AB', 'ram', 'lynx', 'lynx'),
         raid(28, 'ford', 'B', 'ram', 'medic', 'pike'),
@@ -64,7 +64,7 @@
       required: 'AB',
       raids: [
         raid(0, 'ridge', 'B', 'ram', 'ram', 'pike', 'medic'),
-        raid(0, 'east', 'CA', 'ram', 'kite', 'lynx'),
+        raid(0, 'east', 'CA', 'ram', 'kite', 'flag'),
         raid(9, 'ford', 'A', 'lynx', 'ram', 'pike'),
         raid(20, 'north', 'B', 'wing', 'lynx', 'ram'),
         raid(31, 'south', 'A', 'ram', 'kite', 'lynx'),
@@ -93,7 +93,7 @@
       required: 'C',
       raids: [
         raid(0, 'ridge', 'C', 'ram', 'kite', 'medic', 'pike'),
-        raid(0, 'ford', 'BC', 'ram', 'lynx', 'lynx'),
+        raid(0, 'ford', 'BC', 'ram', 'relay', 'lynx'),
         raid(12, 'bank', 'A', 'lynx', 'lynx', 'wing'),
         raid(24, 'east', 'C', 'pike', 'ram', 'pike'),
         raid(40, 'south', 'BA', 'lynx', 'ram', 'wing'),
@@ -122,7 +122,7 @@
       required: '',
       raids: [
         raid(0, 'east', 'CB', 'pike', 'pike', 'ram', 'medic'),
-        raid(0, 'ford', 'B', 'ram', 'ram', 'kite', 'pike'),
+        raid(0, 'ford', 'B', 'ram', 'ram', 'kite', 'mortar'),
         raid(8, 'north', 'A', 'lynx', 'wing', 'ram'),
         raid(19, 'south', 'BA', 'ram', 'ram', 'medic'),
         raid(19, 'ridge', 'B', 'ram', 'kite', 'pike'),
@@ -151,7 +151,7 @@
       ],
       required: 'AB',
       raids: [
-        raid(0, 'ridge', 'CA', 'ram', 'wing', 'lynx', 'kite'),
+        raid(0, 'ridge', 'CA', 'ram', 'wing', 'frost', 'kite'),
         raid(0, 'ford', 'B', 'ram', 'pike', 'ram', 'medic', 'kite'),
         raid(6, 'north', 'A', 'ram', 'pike'),
         raid(15, 'bank', 'A', 'ram', 'lynx', 'wing'),
@@ -184,7 +184,7 @@
       raids: [
         raid(0, 'east', 'B', 'ram', 'pike', 'ram', 'wing'),
         raid(0, 'ford', 'CA', 'lynx', 'wing', 'kite', 'ram'),
-        raid(7, 'north', 'B', 'wing', 'wing'),
+        raid(7, 'north', 'B', 'bomb', 'wing'),
         raid(16, 'south', 'B', 'wing', 'wing', 'ram'),
         raid(21, 'bank', 'A', 'ram', 'ram', 'lynx'),
         raid(32, 'ridge', 'BA', 'pike', 'wing', 'lynx'),
@@ -213,7 +213,7 @@
       ],
       required: 'AC',
       raids: [
-        raid(0, 'ridge', 'C', 'ram', 'ram', 'pike', 'medic'),
+        raid(0, 'ridge', 'C', 'ram', 'ram', 'pike', 'tender'),
         raid(0, 'ford', 'BA', 'lynx', 'lynx', 'ram', 'wing'),
         raid(9, 'east', 'C', 'pike', 'kite', 'ram'),
         raid(17, 'rear', 'A', 'ram', 'lynx'),
@@ -244,7 +244,7 @@
       ],
       required: '',
       raids: [
-        raid(0, 'ridge', 'BC', 'lynx', 'lynx', 'kite', 'ram'),
+        raid(0, 'ridge', 'BC', 'dash', 'lynx', 'kite', 'ram'),
         raid(0, 'ford', 'CA', 'ram', 'wing', 'lynx', 'lynx'),
         raid(3, 'east', 'A', 'ram', 'pike', 'medic'),
         raid(14, 'north', 'BA', 'ram', 'lynx', 'pike'),
@@ -276,7 +276,7 @@
       required: 'BC',
       raids: [
         raid(0, 'ridge', 'B', 'pike', 'pike', 'medic', 'ram'),
-        raid(0, 'ford', 'C', 'ram', 'ram', 'kite', 'wing'),
+        raid(0, 'ford', 'C', 'ram', 'ram', 'kite', 'falcon'),
         raid(4, 'east', 'CA', 'pike', 'lynx', 'ram'),
         raid(13, 'north', 'B', 'wing', 'wing', 'lynx'),
         raid(22, 'south', 'C', 'ram', 'kite', 'pike'),
@@ -307,7 +307,7 @@
       required: 'B',
       raids: [
         raid(0, 'ridge', 'CB', 'ram', 'wing', 'pike', 'kite'),
-        raid(0, 'east', 'B', 'ram', 'ram', 'pike', 'medic', 'wing'),
+        raid(0, 'east', 'B', 'guard', 'ram', 'pike', 'tender', 'wing'),
         raid(4, 'ford', 'A', 'ram', 'lynx', 'kite'),
         raid(18, 'north', 'B', 'ram', 'pike', 'wing'),
         raid(18, 'east', 'B', 'ram', 'medic'),

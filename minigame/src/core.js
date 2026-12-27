@@ -11,76 +11,8 @@
     RADIUS = 92
   const clamp = (v, a, b) => Math.max(a, Math.min(v, b))
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
-  const units = {
-    ram: {
-      name: '砾锤',
-      desc: '突击机甲 · 近战厚甲',
-      hp: 255,
-      speed: 86,
-      range: 155,
-      hit: 22,
-      delay: 0.88,
-      armor: 4,
-    },
-    lynx: {
-      name: '砂狸',
-      desc: '侦察轮车 · 高速夺点',
-      hp: 122,
-      speed: 132,
-      range: 155,
-      hit: 9,
-      delay: 0.41,
-    },
-    pike: {
-      name: '灯矛',
-      desc: '履带重炮 · 远距破甲',
-      hp: 148,
-      speed: 62,
-      range: 287,
-      hit: 60,
-      delay: 1.95,
-    },
-    kite: {
-      name: '剪翎',
-      desc: '双联高射 · 对空特效',
-      hp: 155,
-      speed: 86,
-      range: 221,
-      hit: 12,
-      delay: 0.6,
-      aa: true,
-    },
-    wing: {
-      name: '夜鳐',
-      desc: '浮翼炮艇 · 越障对地',
-      hp: 126,
-      speed: 148,
-      range: 182,
-      hit: 16,
-      delay: 0.63,
-      air: true,
-    },
-    medic: {
-      name: '缝针',
-      desc: '维修步机 · 修复友军',
-      hp: 142,
-      speed: 84,
-      range: 176,
-      hit: 16,
-      delay: 0.78,
-      heal: true,
-    },
-  }
-  const squads = [
-    { name: '炉心', types: ['ram', 'ram', 'lynx', 'kite'], job: '突击' },
-    { name: '白芒', types: ['pike', 'pike', 'ram', 'medic'], job: '炮援' },
-    { name: '风帆', types: ['lynx', 'lynx', 'wing', 'kite'], job: '奇袭' },
-  ]
-  const mods = [
-    ['锻层装甲', '耐久 +25%'],
-    ['涡流推进', '移速 +30%'],
-    ['脉冲校准', '射程 +18%'],
-  ]
+  const arsenal = typeof module !== 'undefined' ? require('./arsenal.js') : root.EmberArsenal
+  const { units, squads, mods, level, stats } = arsenal
   const fronts = typeof module !== 'undefined' ? require('./fronts.js') : root.EmberFronts
   const theaters = ['盐海盆地', '铜焰峡谷', '极夜潮汐']
   const area = (id) => (id < 1 ? theaters.length - 1 : Math.floor((id - 1) / 5))
@@ -193,6 +125,25 @@
     },
     ...fronts,
   ]
+  // 任务简报对应当关部署，直接提示阵容或站位上的反制。
+  const counters = [
+    '',
+    '夜鳐越障 · 剪翎优先防空',
+    '刺轮冲锋 · 重甲接敌再集火',
+    '炬眼标记 · 先摧毁照射车',
+    '炉舌灼烧 · 用远炮保持距离',
+    '垒门掩护 · 先破盾车再清站',
+    '长钉架炮 · 夜鳐绕后点杀',
+    '潮标抢站 · 及时入圈争夺',
+    '弹仓供弹 · 优先切断补给',
+    '震筒压制 · 分兵错开落点',
+    '霜塔减速 · 后备提前换防',
+    '坠星投弹 · 分散并部署防空',
+    '云梭群修 · 用追隼截击',
+    '刺轮突袭 · 盾车顶住路口',
+    '追隼封空 · 剪翎护送机群',
+    '垒门与云梭 · 先截补给艇',
+  ]
   const pages = theaters.map((_, i) => {
     const first = i * 5 + 1
     const ids = [first, first + 1, first + 2, first + 3, first + 4]
@@ -209,9 +160,6 @@
       scrap: 0,
       round: 1,
     }
-  }
-  function level(xp) {
-    return Math.min(5, 1 + Math.floor(xp / 3))
   }
   function open(c, i) {
     if (!sectors[i] || i < 1 || c.held.includes(i)) return false
@@ -239,6 +187,7 @@
     return { win, fought: b.sector, score: b.score, reason: b.reason, report }
   }
   function settle(c, b) {
+    if (b.settled) return b.settled
     const summary = outcome(b)
     const { win, report } = summary
     const secured = win && pages[area(b.sector)].every((n) => n === b.sector || c.held.includes(n))
@@ -263,14 +212,18 @@
     report.forEach((entry, i) => {
       const { fielded, dead } = entry
       // 新战区获胜时，未满级的轮休队也能从演训中得到经验。
-      entry.gain = fielded ? (win ? 2 : 1) : win && b.sector > 5 && level(c.xp[i]) < 5 ? 1 : 0
+      entry.gain = fielded ? (win ? 2 : 1) : win && b.sector > 5 && level(c.xp[i]) < 8 ? 1 : 0
+      const before = level(c.xp[i])
       c.xp[i] += entry.gain
+      entry.promoted = before < level(c.xp[i])
+      entry.unlocked = arsenal.specs.some((s) => s.level > before && s.level <= level(c.xp[i]))
       c.damage[i] = clamp(c.damage[i] + (dead >= 2 ? 1 : -1), 0, 3)
     })
     c.round++
     c.scrap += rewards
     if (win) c.sector = nextFront(c)
-    return { ...summary, lost, rewards, complete: c.held.length === sectors.length }
+    b.settled = { ...summary, lost, rewards, complete: c.held.length === sectors.length }
+    return b.settled
   }
   function service(c, i, mod) {
     if (mod === -1 && c.damage[i] && c.scrap >= 1) {
@@ -422,7 +375,8 @@
     deploy(b, map, c, -1, 218, 611, ['lynx', 'ram'])
     if (map.land.raids) sendRaids(b, map, c)
     else {
-      deploy(b, map, c, -2, 1262, 400, ['ram', 'pike', 'kite', 'ram'])
+      const specialist = ['', 'ram', 'dash', 'mark', 'ember', 'ram'][c.sector]
+      deploy(b, map, c, -2, 1262, 400, ['ram', 'pike', 'kite', specialist])
       deploy(b, map, c, -3, 1270, 184, ['lynx', 'wing', 'ram'])
       if (c.sector > 2) deploy(b, map, c, -4, 1270, 593, ['ram', c.sector === 5 ? 'wing' : 'lynx'])
     }
@@ -438,20 +392,15 @@
     y,
     types = c.roster ? c.roster[group] : squads[group].types
   ) {
-    const side = group < -1 ? 1 : 0,
-      gear = c.gear[group],
-      lv = group < 0 ? 1 : level(c.xp[group])
+    const side = group < -1 ? 1 : 0
     types.forEach((kind, i) => {
-      const def = units[kind],
-        loc = map.near(x + ((i % 2) - 0.5) * 65, y + (Math.floor(i / 2) - 0.5) * 62)
-      const hp = Math.round(
-        def.hp *
-          (gear === 0 ? 1.25 : 1) *
-          (1 - (c.damage[group] || 0) * 0.1) *
-          (side ? 0.85 + 0.04 * Math.min(5, b.sector) : 1)
-      )
+      const loc = map.near(x + ((i % 2) - 0.5) * 65, y + (Math.floor(i / 2) - 0.5) * 62)
+      const profile = stats(c, group, i, kind)
+      const hp = Math.round(profile.hp * (side ? 0.85 + 0.04 * Math.min(5, b.sector) : 1))
       b.troops.push({
         ...loc,
+        ...profile,
+        arrived: b.t,
         kind,
         group,
         side,
@@ -460,9 +409,6 @@
         aim: side ? Math.PI + 0.39 : 0.39,
         hp,
         max: hp,
-        speed: def.speed * (gear === 1 ? 1.3 : 1),
-        range: def.range * (gear === 2 ? 1.18 : 1),
-        power: 1 + (lv - 1) * 0.09,
         cooldown: i * 0.12,
         path: [],
         order: '守',
@@ -508,7 +454,8 @@
         if (!p || enemy) return
         const a = i * 2.4,
           r = 35 * Math.sqrt(i)
-        const rear = u.kind === 'pike' && team.length >= 5 && b.points.includes(p)
+        const rear =
+          ['pike', 'rail', 'mortar'].includes(u.kind) && team.length >= 5 && b.points.includes(p)
         const offset = rear ? -126 : Math.cos(a) * r
         route(map, u, {
           x: clamp(p.x + offset, 20, W - 20),
@@ -548,15 +495,17 @@
       route(map, u, { x: p.x + Math.cos(2.4 * u.id) * 64, y: p.y + Math.sin(2.4 * u.id) * 64 })
     }
   }
-  function advance(u, map, dt) {
+  function advance(u, map, dt, time) {
     // 到达转角附近后，只要下一段已畅通就提前转弯，避免几台车同时挤向一个格心。
     while (u.path.length > 1 && distance(u, u.path[0]) < 55 && map.clear(u, u.path[1]))
       u.path.shift()
     const p = u.path[0]
     u.moving = !!p
     if (!p) return
-    const d = distance(u, p),
-      k = Math.min(1, (u.speed * dt) / (d || 1))
+    const d = distance(u, p)
+    const slow = u.frozen > time ? 45 : u.snared > time ? u.snare : 0
+    const jump = time - u.arrived < 8 ? u.fx?.jump || 0 : 0
+    const k = Math.min(1, (u.speed * dt * (1 - slow / 100) * (1 + jump / 100)) / (d || 1))
     u.dir = Math.atan2(p.y - u.y, p.x - u.x)
     u.step += (dt * u.speed) / 8
     const x = u.x + (p.x - u.x) * k,
@@ -565,6 +514,7 @@
       route(map, u, u.path[u.path.length - 1])
       return
     }
+    if (u.kind === 'dash') u.charge = Math.min(240, (u.charge || 0) + d * k)
     u.x = x
     u.y = y
     if (k === 1) u.path.shift()
@@ -589,9 +539,109 @@
       }
     }
   }
+  // 固定护甲只挡直击。同名光环、标记和减速取最强值，避免堆叠锁死。
+  function nearby(live, u, kind, r) {
+    return live.some(
+      (v) => v !== u && v.kind === kind && v.side === u.side && v.hp > 0 && distance(u, v) <= r
+    )
+  }
+  function harm(b, map, live, v, damage, sound, source, direct = false) {
+    if (v.hp <= 0) return
+    const fx = v.fx || {}
+    if (direct && source.kind !== 'pike') {
+      const armor = (units[v.kind].armor || 0) + (fx.armor || 0)
+      damage = Math.max(2, damage - Math.max(0, armor - (source.fx?.pierce || 0)))
+    }
+    if (v.marked > b.t) damage *= 1.3
+    if (map.protectedAt(v)) damage *= 0.7 * (1 - (fx.cover || 0) / 100)
+    if (source) damage *= 1 - (units[source.kind].air ? fx.mesh || 0 : fx.cloak || 0) / 100
+    if (!v.moving && fx.brace) damage *= 1 - fx.brace / 100
+    if (v.hp < v.max / 2 && fx.last) damage *= 1 - fx.last / 100
+    if (fx.bunker && b.points.some((p) => distance(v, p) < RADIUS)) damage *= 1 - fx.bunker / 100
+    if (nearby(live, v, 'guard', 115)) {
+      v.guarded = b.t + 0.45
+      damage *= 0.72
+    }
+    if (fx.barrier && v.shield === undefined) v.shield = fx.barrier
+    if (v.shield) {
+      const taken = Math.min(v.shield, damage)
+      damage -= taken
+      v.shield -= taken
+    }
+    v.hp -= damage
+    v.hurt = b.t
+    v.flash = 0.14
+    if (v.hp <= 0) {
+      effect(b, 'boom', v.x, v.y, 0.85, { seed: v.id })
+      sound('boom')
+    }
+    if (direct && fx.reflect && canHit(v, source)) harm(b, map, live, source, fx.reflect, sound, v)
+  }
+  function canHit(u, v) {
+    const def = units[u.kind]
+    return !def.heal && v.side !== u.side && (units[v.kind].air ? def.aa : !def.airOnly)
+  }
+  function strike(b, map, u, v, live, sound) {
+    const def = units[u.kind],
+      fx = u.fx || {}
+    let hit = def.hit * u.power
+    if (def.heal) {
+      v.hp = Math.min(v.max, v.hp + hit)
+      if (u.kind === 'tender')
+        for (const w of live)
+          if (
+            w.side === u.side &&
+            w !== v &&
+            w !== u &&
+            w.hp > 0 &&
+            distance(w, v) <= 95 &&
+            w.hp < w.max
+          ) {
+            w.hp = Math.min(w.max, w.hp + hit / 2)
+            effect(b, 'heal', v.x, v.y, 0.15, { tx: w.x, ty: w.y })
+          }
+      return
+    }
+    if (units[v.kind].air) hit *= (u.kind === 'kite' ? 2.6 : 1) * (1 + (fx.flak || 0) / 100)
+    if (v.hp < v.max / 2 && fx.execute) hit *= 1 + fx.execute / 100
+    if (v.marked > b.t && fx.link) hit *= 1 + fx.link / 100
+    if (u.kind === 'rail' && !u.moving) hit *= 1.65
+    if (u.kind === 'dash' && u.charge >= 240) {
+      hit += 40
+      u.charge = 0
+      effect(b, 'target', v.x, v.y, 0.3)
+    }
+    harm(b, map, live, v, hit, sound, u, true)
+    if (u.kind === 'mark') v.marked = b.t + 3
+    if (u.kind === 'frost') v.frozen = b.t + 2
+    if (u.kind === 'falcon') v.silence = b.t + 0.3
+    if (fx.jam) {
+      if (!(v.snared > b.t) || v.snare <= fx.jam) {
+        v.snared = b.t + 1.5
+        v.snare = fx.jam
+      }
+    }
+    if (u.kind === 'ember') {
+      v.burning = b.t + 3
+      v.fire = 12 * u.power
+    }
+    if (!units[v.kind].air && (fx.blast || u.kind === 'bomb' || u.kind === 'mortar')) {
+      const radius = u.kind === 'bomb' ? 90 : u.kind === 'mortar' ? 85 : 72
+      effect(b, 'burst', v.x, v.y, 0.33, { radius, side: u.side })
+      for (const w of live) {
+        if (w.hp <= 0 || w.side === u.side || units[w.kind].air) continue
+        const dist = distance(w, v)
+        if (u.kind === 'mortar' && dist <= 85) w.suppressed = b.t + 2
+        if (w === v) continue
+        const factor =
+          (u.kind === 'bomb' && dist <= 90 ? 0.6 : 0) + (dist <= 72 ? (fx.blast || 0) / 100 : 0)
+        if (factor) harm(b, map, live, w, hit * factor, sound, u)
+      }
+    }
+  }
   function fight(b, map, u, live, dt, sound) {
     const def = units[u.kind],
-      can = (v) => v.side !== u.side && (!units[v.kind].air || def.aa)
+      can = (v) => canHit(u, v)
     let lock = u.lock && live.find((v) => v.id === u.lock && v.hp > 0)
     if (u.lock && !lock) {
       u.lock = 0
@@ -606,7 +656,8 @@
         }
       } else u.path = []
     }
-    advance(u, map, dt)
+    advance(u, map, dt, b.t)
+    if (u.fx?.salve && b.t - u.hurt >= 4) u.hp = Math.min(u.max, u.hp + u.fx.salve * dt)
     if (!u.path.length && !lock) u.order = '守'
     u.cover = map.protectedAt(u)
     let target = null,
@@ -622,34 +673,30 @@
         best = weight
       }
     }
-    u.cooldown -= dt
+    const supplied = nearby(live, u, 'relay', 125)
+    u.cooldown -=
+      dt *
+      (1 + ((u.fx?.haste || 0) + (u.moving ? 0 : u.fx?.anchor || 0)) / 100 + (supplied ? 0.3 : 0)) *
+      (u.suppressed > b.t ? 0.65 : 1)
     u.flash = Math.max(0, u.flash - dt)
     u.aim = target ? Math.atan2(target.y - u.y, target.x - u.x) : u.moving ? u.dir : u.aim
-    if (!target || u.cooldown > 0 || u.order === '撤') return
+    if (!target || u.silence > b.t || u.cooldown > 0 || u.order === '撤') return
     u.cooldown = def.delay
-    const heavy = u.kind === 'pike',
-      kind = def.heal ? 'heal' : heavy ? 'shell' : 'shot'
-    const hit = def.hit * u.power * (units[target.kind].air && def.aa ? 2.6 : 1)
-    if (def.heal) target.hp = Math.min(target.max, target.hp + hit)
-    else {
-      target.hp -=
-        Math.max(2, hit - (heavy ? 0 : units[target.kind].armor || 0)) *
-        (map.protectedAt(target) ? 0.7 : 1)
-      target.flash = 0.14
-    }
+    const heavy = ['pike', 'rail', 'mortar', 'bomb'].includes(u.kind)
+    const kind = def.heal ? 'heal' : heavy ? 'shell' : u.kind === 'ember' ? 'fire' : 'shot'
+    strike(b, map, u, target, live, sound)
     effect(b, kind, u.x, u.y, 0.16, { tx: target.x, ty: target.y, side: u.side })
-    if (target.hp <= 0) {
-      effect(b, 'boom', target.x, target.y, 0.85, { seed: target.id })
-      sound('boom')
-    } else if (!def.heal) sound(heavy ? 'shell' : 'shot')
+    if (!def.heal && target.hp > 0) sound(heavy ? 'shell' : 'shot')
   }
   function capture(b, live, dt, sound) {
     const count = [0, 0]
     for (const p of b.points) {
-      const presence = [false, false]
+      const presence = [0, 0]
       for (const u of live)
-        if (u.hp > 0 && !units[u.kind].air && distance(u, p) < RADIUS) presence[u.side] = true
-      p.contested = presence[0] && presence[1]
+        if (u.hp > 0 && !units[u.kind].air && distance(u, p) < RADIUS)
+          presence[u.side] = Math.max(presence[u.side], 1 + (u.claim || 0))
+      p.contested = !!(presence[0] && presence[1])
+      p.rate = Math.max(...presence)
       if (!p.contested) {
         const side = presence[0] ? 0 : presence[1] ? 1 : -1
         if (side < 0 || side === p.owner) {
@@ -660,7 +707,7 @@
             p.progress = 0
             p.attack = side
           }
-          p.progress += dt
+          p.progress += dt * p.rate
           if (p.progress >= 4 - 1e-6) {
             p.owner = side
             p.progress = 0
@@ -690,7 +737,10 @@
     else if (b.t > 22 + 24 * b.wave && b.wave < 5) {
       b.wave++
       const wave = ['lynx', b.sector >= 4 ? 'wing' : 'ram']
-      if (b.sector === 5) wave.push('pike')
+      if (b.sector === 5) {
+        wave.push('pike')
+        wave[0] = 'guard'
+      }
       deploy(b, map, c, -4, 1360, b.wave % 2 ? 620 : 212, wave)
       b.nextAI = 0
     }
@@ -699,6 +749,8 @@
       b.nextAI = b.t + 1
     }
     const live = b.troops.filter((u) => u.hp > 0)
+    // 先统一结算上一帧留下的灼烧，避免部署先后导致额外一次伤害。
+    for (const u of live) if (u.burning >= b.t - 1e-6) harm(b, map, live, u, u.fire * DT, sound)
     for (let i = 0; i < live.length; i++) {
       const u = live[i]
       if (u.hp <= 0) continue
@@ -717,11 +769,9 @@
     DT,
     GOAL,
     RADIUS,
-    units,
-    squads,
-    mods,
     sectors,
     theaters,
+    counters,
     area,
     pages,
     restore,
@@ -730,7 +780,7 @@
     distance,
     campaign,
     open,
-    level,
+    ...arsenal,
     settle,
     service,
     field,

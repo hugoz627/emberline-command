@@ -132,8 +132,13 @@ assert.equal(read().result.win, true)
 assert.deepEqual(read().c.held, [0, 1])
 const score = read().result.score
 reloaded.gesture(229, 326)
-reloaded.gesture(160, 349)
-assert.equal(read().c.gear[0], 0)
+reloaded.gesture(113, 146)
+assert(labels.has('换兵图鉴') && labels.has('追隼'))
+reloaded.gesture(506, 72)
+reloaded.gesture(408, 348)
+reloaded.gesture(722, 348)
+assert.equal(read().c.kits[3][1], 'plate')
+assert.equal(read().c.ranks.plate, 2)
 console.log(
   JSON.stringify({
     runtime: 'wx-mock',
@@ -180,7 +185,24 @@ function checkTrial(snapshot) {
   test.gesture(421, 313)
   assert(labels.has(active ? '战术暂停' : '烬线指挥官'))
   enter()
-  test.gesture(743, 321)
+  // 在带安全区的画布上从基础编成换兵、装配、强化、越级选专精再重启。
+  labels.clear()
+  test.gesture(388, 25)
+  test.gesture(617, 321)
+  test.gesture(111, 145)
+  assert(labels.has('全部 18'))
+  test.gesture(223, 212)
+  assert(labels.has('编入 垒门'))
+  test.gesture(766, 342)
+  test.gesture(360, 72)
+  test.gesture(253, 343)
+  test.gesture(735, 343)
+  assert(labels.has('增压线圈 2'))
+  test.gesture(756, 73)
+  test.gesture(350, 160)
+  assert(labels.has('强攻 已生效'))
+  test.gesture(74, 343)
+  assert(labels.has('退出体验模式'))
   test.step(20)
   test.Hide()
   labels.clear()
@@ -202,5 +224,6 @@ console.log(
     empty: true,
     existingBattle: true,
     crossTheater: true,
+    armory: true,
   })
 )

@@ -2,6 +2,7 @@
 ;(function (root) {
   'use strict'
   const C = typeof module !== 'undefined' ? require('./core.js') : root.EmberCore
+  const drawHangar = typeof module !== 'undefined' ? require('./hangar.js') : root.EmberHangar
   const A = typeof module !== 'undefined' ? require('./art.js') : root.EmberArt
   const { gold, cream, blue, red, green, ink, team, TAU } = A
   const muted = '#a5bac0',
@@ -43,7 +44,7 @@
     let c = C.campaign(),
       b = null,
       result = null,
-      hangar = 0,
+      hangar = {},
       cam = { x: 720, y: 400, z: 1 },
       brief = true,
       suspended = null,
@@ -166,7 +167,7 @@
       sound('capture')
     }
     // 体验只替换当前运行时引用，战役对象、暂停现场与偏好均原样留在内存。
-    function trial() {
+    function trial(copy = false) {
       if (suspended) return
       suspended = {
         c,
@@ -183,13 +184,14 @@
         acc,
         autosave,
       }
-      c = C.campaign()
+      c = copy === true ? JSON.parse(JSON.stringify(c)) : C.campaign()
       c.sector = preview
-      c.roster = C.squads.map((s) => s.types.slice())
+      if (!c.roster) c.roster = C.squads.map((s) => s.types.slice())
+      c.damage.fill(0)
       brief = false
-      hangar = 0
+      hangar = {}
       until = 0
-      preset(true)
+      if (copy !== true) preset(true)
       showMap()
     }
     function returnToCampaign() {
@@ -204,21 +206,38 @@
       keys.clear()
     }
     function preset(full) {
-      c.xp.fill(full ? 12 : 0)
-      c.gear.fill(full ? 0 : -1)
+      c.xp.fill(full ? 21 : 0)
+      c.gear.fill(-1)
+      c.kits = {}
+      c.ranks = {}
+      c.paths = C.squads.map(() => (full ? [1, 0] : [-1, -1]))
+      if (full) {
+        for (const id of Object.keys(C.items)) c.ranks[id] = 3
+        c.roster.forEach((s, i) =>
+          s.forEach((kind, j) => {
+            c.kits[i * 4 + j] = [C.units[kind].heal ? 'repair' : 'force', 'plate', 'drive']
+          })
+        )
+      }
+      hangar.item = null
+      c.preset = full ? 'full' : 'base'
     }
     function header() {
+      const message = mode === 'hangar' && clock < until
       if (suspended) {
         bands(29, 31, 4, blue)
         text('体验模式', 72, 37, 29, blue)
-        text(
-          mode === 'hangar' ? '点兵种更换 · 免费改造' : '全关任选 · 不写存档',
-          216,
-          38,
-          18,
-          muted
-        )
-        const full = c.xp[0] > 0
+        if (message) {
+          const size = Math.min(18, (W - 980) / notice.length)
+          text(notice, 211, 38, size, gold)
+        } else
+          text(
+            mode === 'hangar' ? '免费换装 · 不写存档' : '全关任选 · 不写存档',
+            216,
+            38,
+            18,
+            muted
+          )
         btn(
           W - 754,
           11,
@@ -227,24 +246,25 @@
           '基础 · 1 级',
           () => preset(false),
           cream,
-          !full && c.gear.every((mod) => mod === -1) ? blue : steel
+          c.preset === 'base' ? blue : steel
         )
         btn(
           W - 580,
           11,
           163,
           52,
-          '满配 · 5 级',
+          '满配 · 8 级',
           () => preset(true),
           cream,
-          full && c.gear.every((mod) => mod === 0) ? blue : steel
+          c.preset === 'full' ? blue : steel
         )
         btn(W - 394, 11, 94, 52, quiet ? '静音' : '音效 开', mute, muted, steel, 18)
         btn(W - 289, 11, 90, 52, '手册', () => (modal = 'help'))
         btn(W - 188, 11, 164, 52, '返回战役', returnToCampaign, gold)
         return
       }
-      title(25, 37)
+      if (message) text(notice, 23, 38, Math.min(20, 360 / notice.length), gold)
+      else title(25, 37)
       btn(393, 10, 157, 54, '体验模式', trial, ink, blue, 23)
       text('第 ' + String(c.round).padStart(2, '0') + ' 轮', W - 630, 38, 18, muted)
       text('接通 ' + (c.held.length - 1) + '/15', W - 544, 38, 18, blue)
@@ -273,6 +293,7 @@
     }
     function showMap() {
       focusFront()
+      until = 0
       mode = 'map'
       result = null
       b = null
@@ -280,7 +301,11 @@
       modal = ''
       save()
     }
-    function begin(id = c.sector) {
+    function begin(id = c.sector, confirmed = false) {
+      if (!confirmed && !b && C.warning(c).text) {
+        modal = 'warning'
+        return
+      }
       if (id < 1 || (!suspended && !C.open(c, id) && b?.sector !== id)) return
       c.sector = id
       map = C.field(id)
@@ -392,6 +417,10 @@
       }
       const artH = Math.min(232, h - 294)
       g.drawImage(vista, 0, 0, 440, 258, right + 1, y + 1, 395, artH)
+      if (!done) {
+        box(right + 8, y + artH - 47, 381, 36, shadow, border)
+        text(C.counters[preview], right + 198, y + artH - 28, 18, cream, 'center')
+      }
       const ty = y + artH + 8
       bands(right + 28, ty - 4, 4)
       text(
@@ -434,7 +463,7 @@
         123,
         70,
         suspended ? '自由整备' : '机库整备',
-        () => (mode = 'hangar'),
+        openHangar,
         cream,
         steel,
         21
@@ -451,121 +480,49 @@
         25
       )
     }
-    function hangarUI() {
-      const gap = 16,
-        w = (W - 80) / 3,
-        y = 86,
-        h = H - 189
-      for (const [i, s] of C.squads.entries()) {
-        const x = 24 + i * (w + gap),
-          active = hangar === i
-        box(x, y, w, h, active ? '#1a3037' : panel, active ? blue : border)
-        hot(x, y, w, h, () => (hangar = i))
-        text('0' + (i + 1) + '   ' + s.name, x + 20, y + 34, 26)
-        text(
-          s.job + '   Lv.' + C.level(c.xp[i]) + '  /  ' + c.xp[i] + ' XP',
-          x + w - 20,
-          y + 34,
-          17,
-          muted,
-          'right'
-        )
-        btn(
-          x + 18,
-          y + 65,
-          w - 36,
-          43,
-          i === c.reserve ? '后备队  ·  12 秒可调入' : '首发  ·  点此转后备',
-          () => {
-            c.reserve = i
-            hangar = i
-            save()
-          },
-          i === c.reserve ? gold : blue
-        )
-        const step = (h - 200) / 4
-        const roster = suspended ? c.roster[i] : s.types
-        roster.forEach((kind, j) => {
-          const Y = y + 131 + step * (j + 0.5)
-          if (suspended) {
-            rect(x + 16, Y - step / 2 + 2, w - 32, step - 4, steel)
-            hot(x + 16, Y - step / 2, w - 32, step, () => {
-              const kinds = Object.keys(C.units)
-              roster[j] = kinds[(kinds.indexOf(kind) + 1) % kinds.length]
-              hangar = i
-            })
-          }
-          const size = Math.min(1, step / 72)
-          sprite(g, x + 49, Y + size * 19, kind, 0, 0.42, size)
-          text(
-            C.units[kind].name + (suspended ? ' ↻' : ''),
-            x + 96,
-            Y,
-            20,
-            suspended ? blue : cream
-          )
-          text(C.units[kind].desc, x + w - 20, Y, 16, muted, 'right')
-        })
-        text(
-          suspended
-            ? '无战损 · 可换兵'
-            : '战损 ' + c.damage[i] + '  /  耐久 ' + (100 - 10 * c.damage[i]) + '%',
-          x + 20,
-          y + h - 42,
-          17,
-          c.damage[i] ? red : muted
-        )
-        text(
-          c.gear[i] < 0 ? '未改造' : C.mods[c.gear[i]][0],
-          x + w - 20,
-          y + h - 42,
-          18,
-          gold,
-          'right'
-        )
-      }
-      const row = H - 82
-      text(C.squads[hangar].name + ' 改造', 26, row + 31, 19, blue)
-      for (let i = 0; i < 3; i++) {
-        const x = 129 + i * 208,
-          own = c.gear[hangar] === i
-        btn(x, row, 196, 61, '', () => upgrade(i), own ? blue : cream)
-        text(
-          C.mods[i][0] + '  ' + (own ? '已装' : suspended ? '免费' : '◆2'),
-          x + 98,
-          row + 19,
-          18,
-          own ? blue : cream,
-          'center'
-        )
-        text(C.mods[i][1], x + 98, row + 43, 16, muted, 'center')
-      }
-      btn(754, row, 134, 61, suspended ? '卸下改造' : '检修  ◆1', () => upgrade(-1))
-      btn(W - 294, row, 126, 61, '返回地图', showMap)
-      btn(
-        W - 155,
-        row,
-        131,
-        61,
-        c.sector < 1 ? '新战役' : '出 击',
-        () => (c.sector < 1 ? (modal = 'reset') : begin()),
-        ink,
-        gold
-      )
+    function openHangar() {
+      mode = 'hangar'
+      hangar = {}
+      until = 0
     }
-    function upgrade(i) {
-      if (suspended) {
-        c.gear[hangar] = i
-        sound('capture')
-        return
-      }
-      if (i === -1 && !c.damage[hangar]) return notify('小队状态完好')
-      if (i !== -1 && i === c.gear[hangar]) return
-      if (c.scrap < (i < 0 ? 1 : 2)) return notify('零件不足，出击可获得零件')
-      C.service(c, hangar, i)
-      save()
-      sound('capture')
-      notify(i < 0 ? '检修完成' : '已装配 ' + C.mods[i][0])
+    function hangarUI() {
+      drawHangar(
+        {
+          W,
+          H,
+          box,
+          hot,
+          btn,
+          text,
+          rect,
+          blue,
+          muted,
+          red,
+          ink,
+          gold,
+          cream,
+          green,
+          steel,
+          panel,
+          border,
+          unit: (x, y, k, size) => sprite(g, x, y, k, 0, 0.42, size),
+          done(t) {
+            if (suspended) c.preset = ''
+            save()
+            sound('capture')
+            notify(t)
+          },
+          notify,
+          back: showMap,
+          start: () => {
+            if (c.sector < 1) trial(true)
+            else begin()
+          },
+        },
+        c,
+        hangar,
+        !!suspended
+      )
     }
     function resultUI() {
       const r = result,
@@ -610,19 +567,30 @@
         19,
         gold
       )
-      r.report.forEach(({ gain, dead }, i) => {
+      r.report.forEach(({ gain, dead, promoted, unlocked }, i) => {
         const Y = y + 203 + i * 66
         rect(x + 33, Y - 28, 778, 58, steel)
-        sprite(g, x + 73, Y + 17, suspended ? c.roster[i][0] : C.squads[i].types[0], 0, 0.3)
+        sprite(g, x + 73, Y + 17, C.roster(c, i)[0], 0, 0.3)
         text(C.squads[i].name, x + 122, Y, 22)
         text(
           'Lv.' + C.level(c.xp[i]) + (suspended ? '   临时' : '   +' + gain + ' XP'),
-          x + 244,
+          x + 212,
           Y,
           19,
           blue
         )
-        text('损失 ' + dead + ' 台', x + 455, Y, 18, muted)
+        const ready = C.specs.some((s, n) => C.level(c.xp[i]) >= s.level && C.route(c, i, n) < 0)
+        const tag = unlocked
+          ? '专精解锁'
+          : ready
+            ? '专精可选'
+            : promoted
+              ? '已升级'
+              : C.level(c.xp[i]) === 8
+                ? '满级'
+                : 3 - (c.xp[i] % 3) + ' XP 升级'
+        if (!suspended) text(tag, x + 385, Y, 18, ready ? gold : cream)
+        text('损失 ' + dead + ' 台', x + 515, Y, 18, muted)
         text(
           suspended ? '无战损' : '战损 ' + c.damage[i] + ' / 3',
           x + 635,
@@ -643,7 +611,7 @@
           ? '三大战区 · 十五站接通。极光穿越铜焰峡谷，照亮归港。'
           : across
             ? '战区已稳固。下一战  ·  ' + C.sectors[c.sector].text
-            : '每队损失两台起增加一层战损，轻损或轮休可恢复一层。',
+            : '现有 ' + c.scrap + ' 零件 · 机库检修 ◆1，图纸强化 ◆2 / 3，三级和六级首选专精免费。',
         x + 35,
         y + 391,
         17,
@@ -651,7 +619,7 @@
       )
       btn(x + 34, y + 425, 213, 58, '机库整备', () => {
         result = null
-        mode = 'hangar'
+        openHangar()
         save()
       })
       btn(x + 262, y + 425, 225, 58, '战区地图', showMap)
@@ -760,6 +728,23 @@
         for (const k of [-1, 1])
           oval(x + k * 10 + step * 6 * k, Y + 6, 7, 4, ink, metalColor(id), 1.5)
       sprite(g, x, Y + (machine && moving ? Math.abs(step) * 3 : 0), u.kind, id, u.aim, 1.13)
+      if (u.shield > 0 || u.guarded > b.t)
+        oval(x, Y - 12, 33, 26, null, u.shield > 0 ? blue : gold, 2)
+      if (u.marked > b.t) ring(x, Y - 15, 26, 0.83, red, 3)
+      if (u.frozen > b.t || u.snared > b.t) oval(x, y, 29, 18, null, '#98cbff', 3)
+      if (u.burning > b.t)
+        for (let i = 0; i < 3; i++)
+          rect(
+            x - 13 + i * 9,
+            Y - 18 - ((b.t * 30 + 7 * i) % 24),
+            5,
+            10,
+            i === 1 ? gold : '#ff622c'
+          )
+      if (u.charge >= 240) line(x - 12, Y + 7, x + 12, Y + 7, gold, 3)
+      if (u.suppressed > b.t || u.silence > b.t) text('×', x + 23, Y - 24, 22, red)
+      if (sel && b.selected.length === 1 && ['guard', 'relay'].includes(u.kind))
+        ring(x, y, u.kind === 'guard' ? 115 : 125, 1, gold, 2)
       if (u.flash) oval(x, Y - 16, 19, 14, '#fff0bb77')
       if (u.hp < u.max * 0.4 && !def.heal) {
         for (let i = 0; i < 3; i++) {
@@ -788,7 +773,9 @@
     function effects(e) {
       const { kind, x, y, tx, ty } = e,
         k = 1 - e.life / e.max
-      if (kind === 'ping' || kind === 'target') {
+      if (kind === 'burst') {
+        ring(x, y, 5 + (e.radius - 5) * k, 1, gold, 2)
+      } else if (kind === 'ping' || kind === 'target') {
         const col = kind === 'ping' ? blue : red
         ring(x, y, 9 + 37 * k, 1, col, 3)
         for (const i of [-1, 1]) line(x + i * 8, y, x + i * 25, y, col, 4)
@@ -810,7 +797,16 @@
         }
         oval(x, y - 18, 29 * (1 - k) + 1, 29 * (1 - k) + 1, '#fff7b9cc')
       } else {
-        const color = kind === 'heal' ? green : kind === 'shell' ? gold : e.side ? red : blue
+        const color =
+          kind === 'fire'
+            ? '#ff802a'
+            : kind === 'heal'
+              ? green
+              : kind === 'shell'
+                ? gold
+                : e.side
+                  ? red
+                  : blue
         const thick = kind === 'shell' ? 5 : 3
         line(x, y - 23, tx, ty - 17, color + '90', thick + 2)
         line(x, y - 23, tx, ty - 17, cream, 1.5)
@@ -864,7 +860,7 @@
         const label = p.contested
           ? '争夺'
           : p.progress
-            ? (4 - p.progress).toFixed(1) + 's'
+            ? ((4 - p.progress) / (p.rate || 1)).toFixed(1) + 's'
             : ['中立', '我方', '敌方'][p.owner + 1]
         const ty = C.clamp(Y - 112 * v.z, 77, H - 118)
         box(X - 49, ty - 16, 98, 32, shadow, col, 5)
@@ -1098,20 +1094,47 @@
         text('前线手册', x + 34, y + 44, 31, gold)
         const rows = [
           ['战役', '三个战区共十五站。接通整区后进军下一区，体验模式不存档。'],
-          ['传输', '地面单位进入圆圈 4 秒夺站。双方在场时暂停占领，该站停止计分。'],
+          ['传输', '地面兵入圈基础 4 秒夺站。双方在场时暂停占领，该站停止计分。'],
           ['胜负', '两站每秒 1 格，三站 2 格，须含指定站。先满 36 格或到时领先胜。'],
           ['选择', '点己方或底部组别，左键拖框。Ctrl / ⌘ + 数字编队，数字 1–9 召回。'],
           ['指挥', '点地或右键移动，点敌集火。S 驻守，R 停火撤退，F 调入一次后备。'],
           ['镜头', '触屏拖动、中键拖动或方向键平移。滚轮或 ± 缩放，点小地图定位。'],
-          ['兵种', '剪翎对空，灯矛穿甲，缝针自动维修。浮翼炮艇越障但无法占点。'],
+          ['兵种', '剪翎打空地，追隼只对空，缝针抢修。空中越障，无法占站。'],
           ['掩护', '黄黑条带附近的小盾表示减伤 30%。青色为己方，绿色友军自行守西站。'],
-          ['整备', '每 3 XP 升级增伤 9%，上限 5 级。改造会替换旧件，检修可清空战损。'],
+          ['整备', '点机位换兵装三槽。每 3 XP 升级，上限八级。三级、六级选专精。'],
         ]
         rows.forEach(([title, desc], i) => {
           text(title, x + 34, y + 99 + 41 * i, 19, blue)
           text(desc, x + 118, y + 99 + 41 * i, 19, cream, 'left', false)
         })
         btn(x + 695, y + 462, 198, 50, '返回', () => (modal = ''), ink, gold)
+      } else if (modal === 'warning') {
+        const issue = C.warning(c),
+          x = W / 2 - 298,
+          y = H / 2 - 130
+        box(x, y, 596, 260, panel, gold)
+        text('编队预警', x + 32, y + 46, 29, gold)
+        text(issue.text, x + 32, y + 99, 22)
+        text('地面占站 · 剪翎可打空地 · 飞行器无法占站', x + 32, y + 135, 18, muted)
+        btn(
+          x + 28,
+          y + 175,
+          256,
+          59,
+          '调整编队',
+          () => {
+            modal = ''
+            result = null
+            openHangar()
+            save()
+          },
+          ink,
+          blue
+        )
+        btn(x + 306, y + 175, 256, 59, issue.blocked ? '返回' : '仍然出击', () => {
+          modal = ''
+          if (!issue.blocked) begin(c.sector, true)
+        })
       } else if (modal) {
         const reset = modal === 'reset',
           x = W / 2 - 290,
@@ -1163,11 +1186,12 @@
               ? '无法写入本地存档'
               : '战况已保存在本机',
           W / 2,
-          y + 99,
+          y + 90,
           18,
           muted,
           'center'
         )
+        text(C.counters[b.sector], W / 2, y + 119, 16, gold, 'center')
         btn(x + 34, y + 138, 476, 66, '继续战斗', resume, ink, gold, 23)
         btn(x + 34, y + 220, 232, 62, '重玩本场', () => begin())
         btn(x + 278, y + 220, 232, 62, '前线手册', () => (modal = 'help'))
@@ -1224,11 +1248,12 @@
         }
       }
       if (paused || modal) overlay()
-      if ((clock < until && !modal && !paused) || storageError) {
+      if ((clock < until && mode !== 'hangar' && !modal && !paused) || storageError) {
         const msg = storageError ? '本地保存失败，请检查存储空间' : notice
         const w = Math.max(306, msg.length * 21 + 60)
-        box(W / 2 - w / 2, 78, w, 47, ink, gold)
-        text(msg, W / 2, 102, 19, gold, 'center')
+        const y = mode === 'hangar' ? 14 : 78
+        box(W / 2 - w / 2, y, w, 47, ink, gold)
+        text(msg, W / 2, y + 24, 19, gold, 'center')
       }
       g.restore()
     }
